@@ -1259,7 +1259,7 @@ function nextSafetyNoticeId(notices) {
 const DEVICE_LOANS_LOCK = 'device-loans';
 // The loan terms new agreements are created with. Loans saved before a bump
 // keep their own version (see TERMS_BY_VERSION in buildDeviceLoanPdf).
-const LOAN_TERMS_VERSION = 2;
+const LOAN_TERMS_VERSION = 3;
 function readDeviceLoans() {
   try {
     const p = JSON.parse(cachedReadFile(DEVICE_LOANS_DB_PATH));
@@ -5685,6 +5685,22 @@ function buildDeviceLoanPdf(loan, shop, sigImage, custSig = null) {
         `No SIM card is supplied with the loan device. I must supply and use my own SIM card, and I will remove it before returning the device. Any call, text or data charges incurred through my SIM card remain my responsibility.`,
         `I will use the loan device lawfully, will not lend or transfer it to another person, and will not root, modify, network-unlock or otherwise alter its software or hardware without written permission from ${us}.`,
         `Before returning the loan device, I must remove all of my personal accounts, turn off Find My, remove Activation Lock, and remove any personal passcodes or security restrictions that would prevent ${us} from resetting and reusing the device.`,
+        `I understand that the loan device will be factory reset after its return. I am responsible for backing up any information I wish to retain and signing out of my accounts. ${us} will take reasonable care when handling the device and its data but is not responsible for data loss to the extent permitted by law.`,
+        `Nothing in this agreement excludes, restricts or modifies any guarantee, right or remedy under the Australian Consumer Law or any other applicable law that cannot lawfully be excluded, restricted or modified.`,
+      ],
+      3: [
+        `The loan device is provided free of charge, as a courtesy, so I can make calls and send text messages while my own device is being repaired. It remains the property of ${us}.`,
+        `The loan device is provided on the condition that I proceed with the agreed repair and pay any required deposit by the agreed payment date.`,
+        `I will take reasonable care of the loan device and all supplied accessories. I am responsible for loss, theft or damage while the items are in my care, except where the loss or damage is attributable to a pre-existing defect, ordinary wear and tear, an inherent fault, or an act or omission of ${us}.`,
+        `If an item is damaged, I may be required to pay the reasonable cost of repairing that damage. If an item is lost, destroyed or damaged beyond economical repair, I may be required to pay the reasonable cost of an equivalent replacement. Either way, the amount for an item will not exceed the replacement value listed for it above, and will reflect the actual circumstances and reasonable loss.`,
+        `I agree to return the loan device and all supplied accessories when collecting my own device, or by another return date agreed with ${us}. Any outstanding liability for missing or damaged items may be pursued separately.`,
+        `${us} may end this loan if I fail to pay an agreed deposit, cancel the repair, or materially breach this agreement.`,
+        `If I receive written notice that the loan has been ended, I must return the loan device and all supplied accessories within 48 hours, unless otherwise agreed in writing.`,
+        `The loan device is a basic, low-cost device. ${us} does not guarantee that it matches my own device in features, performance, storage, camera quality, battery life or other specifications.`,
+        `I understand that the loan device may not provide the same scam, spam or nuisance-call filtering, app compatibility, network performance or other functionality as my own device. ${us} does not guarantee uninterrupted operation, network coverage, delivery of calls or messages, or compatibility with particular applications. I should maintain an alternative means of contacting emergency services where practicable.`,
+        `No SIM card is supplied with the loan device. I must supply and use my own SIM card, and I will remove it before returning the device. Any call, text or data charges incurred through my SIM card remain my responsibility.`,
+        `I will use the loan device lawfully, will not lend or transfer it to another person, and will not root, jailbreak, modify, network-unlock or otherwise alter its software or hardware without written permission from ${us}.`,
+        `Before returning the loan device, I must sign out of and remove all of my personal accounts (such as an Apple ID or Google account), turn off any device-finding or anti-theft feature (such as Find My on an iPhone or Find My Device on an Android phone), and remove any screen lock, passcode or other security restriction, including Activation Lock or Factory Reset Protection, that would prevent ${us} from resetting and reusing the device.`,
         `I understand that the loan device will be factory reset after its return. I am responsible for backing up any information I wish to retain and signing out of my accounts. ${us} will take reasonable care when handling the device and its data but is not responsible for data loss to the extent permitted by law.`,
         `Nothing in this agreement excludes, restricts or modifies any guarantee, right or remedy under the Australian Consumer Law or any other applicable law that cannot lawfully be excluded, restricted or modified.`,
       ],
