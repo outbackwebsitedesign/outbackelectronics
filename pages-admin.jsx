@@ -692,6 +692,23 @@ function AdminSidebar({ section, setSection, onSignOut, role, username }) {
         <NavContent />
       </aside>
       <style>{`
+        /* Order page: two columns on wide screens, one below. */
+        .order-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 40px; align-items: start; }
+        @media (min-width: 1280px) { .order-layout { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); } }
+        /* Inline entry rows (amount, method, date... then a button): every box
+           and the button share one height so the row lines up. */
+        .inline-form-row { display: grid; gap: 8px 10px; align-items: end; }
+        .inline-form-row .input, .inline-form-row .select { height: 40px; box-sizing: border-box; font-size: 13px; }
+        .inline-form-row > .btn { height: 40px; padding-left: 16px; padding-right: 16px; white-space: nowrap; }
+        .pay-row { grid-template-columns: 110px minmax(130px, 170px) 160px minmax(140px, 1fr) auto; }
+        .plan-row { grid-template-columns: 110px minmax(120px, 1fr) minmax(150px, 1.4fr) 160px auto; }
+        .refund-row { grid-template-columns: minmax(0, 1fr) 130px auto; }
+        .update-row { grid-template-columns: 170px minmax(0, 1fr) auto; }
+        @media (max-width: 760px) {
+          .pay-row, .plan-row { grid-template-columns: 1fr 1fr; }
+          .pay-row > .btn, .plan-row > .btn { grid-column: 1 / -1; }
+          .update-row, .refund-row { grid-template-columns: 1fr; }
+        }
         @media (max-width: 768px) {
           .admin-sidebar { position: fixed !important; top: 0 !important; left: 0 !important; height: 100vh !important; z-index: 260; transform: translateX(-100%); transition: transform 220ms ease; }
           .admin-sidebar.admin-sidebar-open { transform: translateX(0); }
@@ -1863,7 +1880,7 @@ function OrderDrawer({ edit, expenses, customers, services = [], onClose, onRowU
   const maxRefund = Math.max(0, Math.round((amountPaid - (form.refund ? Number(form.refund.amount) || 0 : 0)) * 100) / 100);
 
   return (
-    <OrderPage onClose={onClose} dirty={dirty} backLabel="Back to Orders" title={edit.id ? `Order ${edit.id}` : 'New order'}
+    <OrderPage maxWidth={1640} onClose={onClose} dirty={dirty} backLabel="Back to Orders" title={edit.id ? `Order ${edit.id}` : 'New order'}
       footer={<div className="row-flex" style={{gap:8, justifyContent:'space-between'}}>
         {edit.id
           ? <div className="row-flex" style={{gap:8}}>
@@ -1976,537 +1993,551 @@ function OrderDrawer({ edit, expenses, customers, services = [], onClose, onRowU
         </div>
       </div>}
     >
-      <label className="field"><span className="label">Order Number<ReqMark/></span><input className="input" aria-required="true" style={{fontFamily:'monospace', fontWeight:700}} value={form.id||''} onChange={e=>setForm({...form,id:e.target.value})} placeholder="e.g. OE-1001"/></label>
-      <label className="field" style={{position:'relative'}}><span className="label">Customer<ReqMark/></span>
-        <input className="input" placeholder="Search by name, email, or phone…" value={customerQuery}
-          onChange={e => { setCustomerQuery(e.target.value); setCustomerDropdownOpen(true); if (selectedCustomerId) setSelectedCustomerId(''); }}
-          onFocus={() => setCustomerDropdownOpen(true)}
-          onBlur={() => setTimeout(() => setCustomerDropdownOpen(false), 150)}
-        />
-        {customerDropdownOpen && (
-          <div style={{position:'absolute', top:'100%', left:0, right:0, zIndex:20, background:'var(--bg)', border:'1px solid var(--line)', boxShadow:'0 4px 12px rgba(0,0,0,.12)', maxHeight:240, overflowY:'auto'}}>
-            <div role="button" tabIndex={0} onMouseDown={e => { e.preventDefault(); applyCustomer(null); }}
-              style={{padding:'8px 12px', fontSize:13, cursor:'pointer', color:'var(--rust)', borderBottom:'1px solid var(--line)'}}>+ New customer{customerQuery.trim() ? ` "${customerQuery.trim()}"` : ''}</div>
-            {customerMatches.length === 0 && (
-              <div style={{padding:'8px 12px', fontSize:12, color:'var(--ink-3)'}}>No matching customers.</div>
-            )}
-            {customerMatches.map(c => (
-              <div key={c.id} role="button" tabIndex={0} onMouseDown={e => { e.preventDefault(); applyCustomer(c); }}
-                style={{padding:'8px 12px', fontSize:13, cursor:'pointer'}}>
-                <div style={{fontWeight:600}}>{c.name}</div>
-                <div style={{fontSize:11, color:'var(--ink-3)'}}>{[c.email, c.phone].filter(Boolean).join(' · ') || '-'}</div>
+      {/* Two columns on wide screens: the order itself on the left; fulfilment,
+          payments and updates on the right. One column on smaller screens. */}
+      <div className="order-layout">
+        <div className="order-col">
+          <label className="field"><span className="label">Order Number<ReqMark/></span><input className="input" aria-required="true" style={{fontFamily:'monospace', fontWeight:700}} value={form.id||''} onChange={e=>setForm({...form,id:e.target.value})} placeholder="e.g. OE-1001"/></label>
+          <label className="field" style={{position:'relative'}}><span className="label">Customer<ReqMark/></span>
+            <input className="input" placeholder="Search by name, email, or phone…" value={customerQuery}
+              onChange={e => { setCustomerQuery(e.target.value); setCustomerDropdownOpen(true); if (selectedCustomerId) setSelectedCustomerId(''); }}
+              onFocus={() => setCustomerDropdownOpen(true)}
+              onBlur={() => setTimeout(() => setCustomerDropdownOpen(false), 150)}
+            />
+            {customerDropdownOpen && (
+              <div style={{position:'absolute', top:'100%', left:0, right:0, zIndex:20, background:'var(--bg)', border:'1px solid var(--line)', boxShadow:'0 4px 12px rgba(0,0,0,.12)', maxHeight:240, overflowY:'auto'}}>
+                <div role="button" tabIndex={0} onMouseDown={e => { e.preventDefault(); applyCustomer(null); }}
+                  style={{padding:'8px 12px', fontSize:13, cursor:'pointer', color:'var(--rust)', borderBottom:'1px solid var(--line)'}}>+ New customer{customerQuery.trim() ? ` "${customerQuery.trim()}"` : ''}</div>
+                {customerMatches.length === 0 && (
+                  <div style={{padding:'8px 12px', fontSize:12, color:'var(--ink-3)'}}>No matching customers.</div>
+                )}
+                {customerMatches.map(c => (
+                  <div key={c.id} role="button" tabIndex={0} onMouseDown={e => { e.preventDefault(); applyCustomer(c); }}
+                    style={{padding:'8px 12px', fontSize:13, cursor:'pointer'}}>
+                    <div style={{fontWeight:600}}>{c.name}</div>
+                    <div style={{fontSize:11, color:'var(--ink-3)'}}>{[c.email, c.phone].filter(Boolean).join(' · ') || '-'}</div>
+                  </div>
+                ))}
               </div>
-            ))}
-          </div>
-        )}
-      </label>
-      <label className="field"><span className="label">{selectedCustomerId ? 'Customer name' : 'New customer name'}<ReqMark/></span><input className="input" aria-required="true" value={form.cust||''} onChange={e=>setForm({...form,cust:e.target.value})}/></label>
-      <label className="field"><span className="label">Email</span><input className="input" type="email" value={form.email||''} onChange={e=>setForm({...form,email:e.target.value})}/></label>
-      <label className="field"><span className="label">Phone</span><input className="input" type="tel" value={form.phone||''} onChange={e=>setForm({...form,phone:e.target.value})}/></label>
-      <label className="field"><span className="label">Shipping Address</span><input className="input" value={form.shippingAddress||''} onChange={e=>setForm({...form,shippingAddress:e.target.value})} placeholder="Street, City, State, Postcode"/>
-        <div style={{fontSize:11, color:'var(--ink-3)', marginTop:4}}>Where a physical order gets posted.</div>
-      </label>
-      <label className="field"><span className="label">Location</span><input className="input" value={form.loc||''} onChange={e=>setForm({...form,loc:e.target.value})} placeholder="e.g. suburb or full address"/>
-        <div style={{fontSize:11, color:'var(--ink-3)', marginTop:4}}>Used for callout distance. Falls back to Shipping Address if left blank.</div>
-      </label>
-      <label className="field"><span className="label">Date</span><input className="input" type="date" value={isoFromOrderDate(form.date)} onChange={e=>setForm({...form,date:orderDateFromISO(e.target.value)})}/></label>
-      {/* Payment terms: 7 calendar days from the invoice date. New orders get
-          that date by default; a later date is for extended terms agreed in
-          writing. Orders from before the 7-day terms have no due date. */}
-      {!form.paymentPlan && (() => {
-        const plus7 = (iso) => { const d = iso ? new Date(iso + 'T00:00:00') : new Date(); d.setDate(d.getDate() + 7); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; };
-        const standard = plus7(isoFromOrderDate(form.date));
-        const value = form.invoiceDueDate || (form._isNew ? standard : '');
-        return (
-          <label className="field"><span className="label">Payment due</span>
-            <input className="input" type="date" value={value} onChange={e=>setForm({...form, invoiceDueDate: e.target.value})}/>
-            <div style={{fontSize:11, color:'var(--ink-3)', marginTop:4}}>
-              {value
-                ? (value === standard ? 'Standard terms: 7 days from the invoice date. Shown on the invoice.' : value > standard ? 'Later than the standard 7 days: only for extended terms agreed in writing.' : 'Earlier than the standard 7 days. Shown on the invoice.')
-                : 'No due date: this order was created before the 7-day payment terms, so its original terms still apply.'}
-            </div>
-          </label>
-        );
-      })()}
-
-      <div className="field">
-        <span className="label">Line items</span>
-        {(form.lineItems||[]).map(li => {
-          const isHourly = li.kind === 'hourly';
-          const needsRecalc = !!li.needsDistanceRecalc;
-          return (
-          <div key={li.id} style={{display:'grid', gridTemplateColumns: needsRecalc ? '1fr 60px 110px 28px 28px' : '1fr 60px 110px 28px', gap:8, marginBottom:8}}>
-            <input className="input" placeholder="e.g. Custom software development" value={li.description}
-              onChange={e => setForm(f => ({...f, lineItems: f.lineItems.map(x => x.id === li.id ? {...x, description: e.target.value} : x)}))} disabled={isAutoPartLine(li)}/>
-            <input className="input" type="number" min="1" step="1" placeholder={isHourly ? 'Hrs' : 'Qty'} value={li.qty||1}
-              onChange={e => setForm(f => ({...f, lineItems: f.lineItems.map(x => x.id === li.id ? {...x, qty: Math.max(1, parseInt(e.target.value)||1)} : x)}))} disabled={isAutoPartLine(li)}/>
-            <input className="input" type="number" min="0" step="0.01" placeholder="Price ea." value={li.amount}
-              onChange={e => setForm(f => ({...f, lineItems: f.lineItems.map(x => x.id === li.id ? {...x, amount: nonNegInput(e.target.value)} : x)}))} disabled={isAutoPartLine(li)}/>
-            {needsRecalc && (
-              <button className="btn btn-ghost btn-sm" style={{padding:0}} title="Recalculate distance from the order's Location (or Shipping Address if Location is blank)"
-                onClick={async () => {
-                  const svcName = li.serviceName || 'Callout';
-                  const rate = li.kmRate;
-                  const loc = (form.loc || form.shippingAddress || '').trim();
-                  if (!loc) { adminToast("Add the order's Location or Shipping Address first, then retry."); return; }
-                  try {
-                    const r = await fetch(`/api/admin/geocode-distance?address=${encodeURIComponent(loc)}`, { credentials:'include' });
-                    if (!r.ok) { adminToast(`Couldn't locate "${loc}", check the address.`); return; }
-                    const d = await r.json();
-                    const amount = Number.isFinite(rate) ? Math.round(rate * d.distKm * 100) / 100 : li.amount;
-                    const description = Number.isFinite(rate)
-                      ? `${svcName}, travel (${d.distKm}km from shop to "${loc}" @ $${rate}/km)`
-                      : `${svcName}, travel (${d.distKm}km from shop to "${loc}")`;
-                    setForm(f => ({...f, lineItems: f.lineItems.map(x => x.id === li.id ? {...x, description, amount} : x)}));
-                  } catch { adminToast('Distance lookup failed, try again.'); }
-                }}><Icon name="refresh" size={12}/></button>
             )}
-            {isAutoPartLine(li)
-              ? <span style={{fontSize:10, color:'var(--ink-3)', textAlign:'center', alignSelf:'center'}} title="Generated from a linked part, edit or remove the part instead">auto</span>
-              : <button className="btn btn-ghost btn-sm" style={{padding:0, color:'var(--rust)'}}
-                  onClick={() => setForm(f => ({...f, lineItems: f.lineItems.filter(x => x.id !== li.id)}))}><Icon name="x" size={12}/></button>}
+          </label>
+          <label className="field"><span className="label">{selectedCustomerId ? 'Customer name' : 'New customer name'}<ReqMark/></span><input className="input" aria-required="true" value={form.cust||''} onChange={e=>setForm({...form,cust:e.target.value})}/></label>
+          <div className="grid-2" style={{gap:'0 16px', alignItems:'start'}}>
+            <label className="field"><span className="label">Email</span><input className="input" type="email" value={form.email||''} onChange={e=>setForm({...form,email:e.target.value})}/></label>
+            <label className="field"><span className="label">Phone</span><input className="input" type="tel" value={form.phone||''} onChange={e=>setForm({...form,phone:e.target.value})}/></label>
           </div>
-          );
-        })}
-        <select className="select" value="" onChange={async e => {
-          const val = e.target.value;
-          if (!val) return;
-          e.target.value = '';
-          if (val === '__custom__') {
-            setForm(f => ({...f, lineItems: [...(f.lineItems||[]), { id: 'li-' + Date.now(), description:'', amount:'', qty:1 }]}));
-            return;
-          }
-          const svc = services.find(s => s.id === val);
-          if (!svc) return;
-          const items = await buildServiceLineItems(svc, form.loc || form.shippingAddress);
-          setForm(f => ({...f, lineItems: [...(f.lineItems||[]), ...items]}));
-          if (serviceNeedsPartsExpense(svc)) { setExpenseEdit('new'); setExpenseForm({ ...blankExpense(form.id), description: `${svc.name} - parts` }); }
-        }}>
-          <option value="">+ Add line item…</option>
-          <option value="__custom__">Custom line item</option>
-          {Object.entries(
-            services.reduce((groups, s) => {
-              const cat = s.category || 'Other';
-              (groups[cat] = groups[cat] || []).push(s);
-              return groups;
-            }, {})
-          ).sort(([a], [b]) => a.localeCompare(b)).map(([cat, svcs]) => (
-            <optgroup key={cat} label={cat}>
-              {svcs.map(s => <option key={s.id} value={s.id}>{s.name}{(s.price ?? s.priceLine) ? ` - ${s.price ?? s.priceLine}` : ''}</option>)}
-            </optgroup>
-          ))}
-        </select>
-        {(form.lineItems||[]).length > 0 && (
-          <div style={{marginTop:8, fontSize:12, color:'var(--ink-3)'}}>Line items total: <strong>${(form.lineItems||[]).reduce((s,i)=>s+liTotal(i),0).toLocaleString('en-AU',{minimumFractionDigits:2})}</strong> - order total below is kept in sync.</div>
-        )}
-      </div>
-
-      <div className="field">
-        <span className="label">Discount</span>
-        <div style={{display:'grid', gridTemplateColumns:'110px 1fr', gap:8, marginBottom:8}}>
-          <select className="select" value={form.discountType || 'percent'} onChange={e=>setForm({...form, discountType:e.target.value})}>
-            <option value="percent">Percent (%)</option>
-            <option value="fixed">Dollar ($)</option>
-          </select>
-          <input className="input" type="number" min="0" step="0.01" placeholder={form.discountType === 'fixed' ? 'e.g. 20.00' : 'e.g. 10'}
-            value={form.discountValue || ''} onChange={e=>setForm({...form, discountValue:nonNegInput(e.target.value)})}/>
-        </div>
-        <input className="input" list="discount-reason-presets" value={form.discountLabel || ''} onChange={e=>setForm({...form, discountLabel:e.target.value})}
-          placeholder="Reason (optional), e.g. Multi-service discount, Loyalty discount"/>
-        <datalist id="discount-reason-presets">
-          {['Multi-service discount','Loyalty discount','Returning customer','Goodwill / service recovery','Staff discount','Bundle discount','Referral discount'].map(l => <option key={l} value={l}/>)}
-        </datalist>
-        {Number(form.discountAmount) > 0 && (
-          <div style={{marginTop:8, fontSize:12, color:'var(--rust)'}}>{form.discountLabel || 'Discount'} applied: <strong>-${Number(form.discountAmount).toLocaleString('en-AU',{minimumFractionDigits:2})}</strong></div>
-        )}
-      </div>
-
-      <label className="field"><span className="label">Items summary</span><input className="input" value={form.items||''} onChange={e=>setForm({...form,items:e.target.value})} placeholder="Shown in order lists"/></label>
-
-      <label className="field"><span className="label">Fulfilment</span>
-        <select className="select" value={form.fulfilment||'pending'} onChange={e=>setForm({...form,fulfilment:e.target.value})}>
-          {['pending','ordering','building','testing','packed','shipped','fulfilled','refunded'].map(s => <option key={s}>{s}</option>)}
-        </select>
-      </label>
-      <label className="field">
-        <span className="label">Australia Post Tracking Number</span>
-        <input className="input" value={form.trackingNumber||''} onChange={e=>setForm({...form,trackingNumber:e.target.value})} placeholder="e.g. 7ABC1234567890" />
-      </label>
-      {form.trackingNumber && (
-        <div style={{marginBottom:14}}>
-          <a href={`https://auspost.com.au/mypost/track/#/details/${form.trackingNumber}`} target="_blank" rel="noreferrer" style={{display:'inline-flex', alignItems:'center', gap:4, fontSize:13, color:'var(--rust)'}}>Preview tracking link <Icon name="externalLink" size={11}/></a>
-        </div>
-      )}
-
-      {(() => {
-        const f = form.fulfilment || 'pending';
-        if (f === 'testing') return (
-          <div style={{padding:'14px', background:'#fff4d6', border:'1px solid #e6cc88', marginBottom:14}}>
-            <div className="mono" style={{fontSize:10, color:'#7a5d10', marginBottom:8}}>TESTING COMPLETE?</div>
-            <button className="btn btn-sm" style={{background:'#0e4a8c', color:'#fff', border:'none'}} onClick={() => saveNow({ fulfilment:'packed' })}>Mark as Packed <Icon name="chevronRight" size={11}/></button>
+          <div className="grid-2" style={{gap:'0 16px', alignItems:'start'}}>
+            <label className="field"><span className="label">Shipping Address</span><input className="input" value={form.shippingAddress||''} onChange={e=>setForm({...form,shippingAddress:e.target.value})} placeholder="Street, City, State, Postcode"/>
+              <div style={{fontSize:11, color:'var(--ink-3)', marginTop:4}}>Where a physical order gets posted.</div>
+            </label>
+            <label className="field"><span className="label">Location</span><input className="input" value={form.loc||''} onChange={e=>setForm({...form,loc:e.target.value})} placeholder="e.g. suburb or full address"/>
+              <div style={{fontSize:11, color:'var(--ink-3)', marginTop:4}}>Used for callout distance. Falls back to Shipping Address if left blank.</div>
+            </label>
           </div>
-        );
-        if (f === 'packed') return (
-          <div style={{padding:'14px', background:'#dceaf5', border:'1px solid #9ec4e8', marginBottom:14}}>
-            <div className="mono" style={{fontSize:10, color:'#1668c8', marginBottom:8}}>READY TO SHIP?</div>
-            {!form.trackingNumber && <div style={{display:'flex', alignItems:'center', gap:6, fontSize:12, color:'var(--rust)', marginBottom:8}}><Icon name="alertTriangle" size={13}/> Add a tracking number above before marking as shipped.</div>}
-            <button className="btn btn-sm" style={{background:'var(--ink)', color:'var(--paper)', border:'none', opacity: form.trackingNumber ? 1 : 0.5}} disabled={!form.trackingNumber} onClick={() => saveNow({ fulfilment:'shipped' })}>Mark as Shipped <Icon name="chevronRight" size={11}/></button>
-          </div>
-        );
-        if (f === 'shipped') return (
-          <div style={{padding:'14px', background:'var(--bg-elev)', border:'1px solid var(--line)', marginBottom:14}}>
-            <div style={{display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:8}}>
-              <div className="mono" style={{fontSize:10, color:'var(--ink-2)'}}>PARCEL TRACKING</div>
-              <button className="btn btn-ghost btn-sm" style={{fontSize:11}} onClick={checkTracking} disabled={trackingBusy}>{trackingBusy ? 'Checking…' : 'Check now'}</button>
-            </div>
-            {(() => {
-              // The fresh result after Check now, else what was saved by the last check.
-              const shown = trackingResult && !trackingResult.error ? trackingResult
-                : form.lastTrackingStatus ? { raw: form.lastTrackingStatus, events: form.trackingEvents || [], saved: true } : null;
-              const when = d => { const t = Date.parse(d); return Number.isFinite(t) ? new Date(t).toLocaleString('en-AU', { day:'numeric', month:'short', hour:'numeric', minute:'2-digit' }) : d; };
-              return shown && (
-                <div style={{marginBottom:8}}>
-                  <div style={{fontSize:13, fontWeight:600, marginBottom:4}}>{shown.saved ? 'Last known: ' : ''}{shown.raw}</div>
-                  {(shown.events || []).slice(0,3).map((e,i) => (
-                    <div key={i} style={{fontSize:11, color:'var(--ink-2)', padding:'3px 0', borderTop: i > 0 ? '1px solid var(--line)' : 'none'}}>
-                      {e.date && <span className="mono" style={{color:'var(--ink-3)', marginRight:8}}>{when(e.date)}</span>}
-                      {e.description}{e.location ? ` - ${e.location}` : ''}
-                    </div>
-                  ))}
-                </div>
+          <div className="grid-2" style={{gap:'0 16px', alignItems:'start'}}>
+            <label className="field"><span className="label">Date</span><input className="input" type="date" value={isoFromOrderDate(form.date)} onChange={e=>setForm({...form,date:orderDateFromISO(e.target.value)})}/></label>
+            {/* Payment terms: 7 calendar days from the invoice date. New orders get
+                that date by default; a later date is for extended terms agreed in
+                writing. Orders from before the 7-day terms have no due date. */}
+            {!form.paymentPlan && (() => {
+              const plus7 = (iso) => { const d = iso ? new Date(iso + 'T00:00:00') : new Date(); d.setDate(d.getDate() + 7); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; };
+              const standard = plus7(isoFromOrderDate(form.date));
+              const value = form.invoiceDueDate || (form._isNew ? standard : '');
+              return (
+                <label className="field"><span className="label">Payment due</span>
+                  <input className="input" type="date" value={value} onChange={e=>setForm({...form, invoiceDueDate: e.target.value})}/>
+                  <div style={{fontSize:11, color:'var(--ink-3)', marginTop:4}}>
+                    {value
+                      ? (value === standard ? 'Standard terms: 7 days from the invoice date. Shown on the invoice.' : value > standard ? 'Later than the standard 7 days: only for extended terms agreed in writing.' : 'Earlier than the standard 7 days. Shown on the invoice.')
+                      : 'No due date: this order was created before the 7-day payment terms, so its original terms still apply.'}
+                  </div>
+                </label>
               );
             })()}
-            {trackingResult?.error && <div style={{fontSize:12, color:'var(--rust)', marginBottom:8}}>{trackingResult.error}</div>}
-            <button className="btn btn-sm" style={{background:'#345526', color:'#fff', border:'none'}} onClick={() => saveNow({ fulfilment:'fulfilled' })}>Mark as Delivered manually <Icon name="chevronRight" size={11}/></button>
           </div>
-        );
-        return null;
-      })()}
 
-      {(form.parts || []).length > 0 && <>
-        <div style={{borderTop:'1px solid var(--line)', margin:'12px 0 16px'}}/>
-        <div className="mono" style={{fontSize:10, letterSpacing:'.1em', color:'var(--ink-2)', marginBottom:10}}>PARTS TRACKING</div>
-        {(form.parts || []).map((part, i) => {
-          const PART_STATUSES = ['pending','ordered','delivered','installed'];
-          const statusColors = { pending:'var(--ink-3)', ordered:'#1668c8', delivered:'#7a5d10', installed:'#345526' };
-          return (
-            <div key={part.id || i} style={{padding:'10px 14px', background:'var(--bg-elev)', border:'1px solid var(--line)', marginBottom:6}}>
-              <div style={{display:'flex', justifyContent:'space-between', alignItems:'center', gap:10, flexWrap:'wrap'}}>
-                <div style={{flex:1, minWidth:0}}>
-                  <div style={{fontWeight:500, fontSize:13}}>{part.name}{part.qty > 1 ? <span style={{color:'var(--ink-3)', fontWeight:400}}> × {part.qty}</span> : ''}</div>
-                  {part.orderedAt && <div className="mono" style={{fontSize:10, color:'var(--ink-3)', marginTop:2}}>Ordered {part.orderedAt}{part.deliveredAt ? ` · Delivered ${part.deliveredAt}` : ''}{part.installedAt ? ` · Installed ${part.installedAt}` : ''}</div>}
-                </div>
-                <div style={{display:'flex', gap:4, flexWrap:'wrap'}}>
-                  {PART_STATUSES.map(s => {
-                    const active = part.status === s;
-                    return (
-                      <button key={s} className="btn btn-sm" style={{fontSize:10, padding:'2px 8px', background: active ? statusColors[s] : 'transparent', color: active ? '#fff' : statusColors[s], border:`1px solid ${statusColors[s]}`, cursor: active ? 'default' : 'pointer'}}
-                        onClick={() => {
-                          if (active) return;
-                          const dateStr = new Date().toLocaleDateString('en-AU', { day:'2-digit', month:'short', year:'numeric' });
-                          const patch = { status: s };
-                          if (s === 'ordered' && !part.orderedAt) patch.orderedAt = dateStr;
-                          if (s === 'delivered' && !part.deliveredAt) patch.deliveredAt = dateStr;
-                          if (s === 'installed' && !part.installedAt) patch.installedAt = dateStr;
-                          setForm(f => {
-                            const newParts = f.parts.map((p, pi) => pi === i ? { ...p, ...patch } : p);
-                            const STAGE_ORDER = ['pending','ordering','building','testing','packed','shipped','fulfilled','refunded'];
-                            const currentStage = STAGE_ORDER.indexOf(f.fulfilment || 'pending');
-                            let derived = f.fulfilment || 'pending';
-                            if (newParts.some(p => ['ordered','delivered','installed'].includes(p.status))) derived = 'ordering';
-                            if (newParts.every(p => ['delivered','installed'].includes(p.status))) derived = 'building';
-                            if (newParts.every(p => p.status === 'installed')) derived = 'testing';
-                            const derivedStage = STAGE_ORDER.indexOf(derived);
-                            const fulfilment = derivedStage > currentStage ? derived : f.fulfilment;
-                            const updated = { ...f, parts: newParts, fulfilment };
-                            saveNow({ parts: newParts, fulfilment });
-                            return updated;
-                          });
-                        }}
-                      >{s}</button>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-          );
-        })}
-      </>}
-
-      <div style={{borderTop:'1px solid var(--line)', margin:'12px 0 16px'}}/>
-      <label className="field"><span className="label">Order Total (AUD){(form.lineItems||[]).length > 0 && <span style={{color:'var(--ink-3)', fontWeight:400}}> - set by line items{Number(form.discountAmount) > 0 ? ' less discount' : ''}</span>}</span>
-        <input className="input" type="number" min="0" step="0.01" disabled={(form.lineItems||[]).length > 0} value={form.total||''} onChange={e=>setForm({...form,total:Number(e.target.value)})}/>
-      </label>
-
-      <div style={{marginBottom:12}}>
-        <div style={{display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:8}}>
-          <div className="mono" style={{fontSize:10, color:'var(--ink-2)'}}>LINKED EXPENSES ({linkedExpenses.length})</div>
-          {expenseEdit !== 'new' && <button className="btn btn-ghost btn-sm" style={{fontSize:11}} onClick={() => { setExpenseEdit('new'); setExpenseForm(blankExpense(form.id)); }}>+ Add expense</button>}
-        </div>
-        {linkedExpenses.length === 0 && expenseEdit !== 'new' && <div className="mono" style={{fontSize:11, color:'var(--ink-3)', marginBottom:8}}>No expenses linked.</div>}
-        {linkedExpenses.map(e => (
-          <ExpenseRow key={e.id} e={e} isEditing={expenseEdit === e.id} expenseForm={expenseForm}
-            setExpenseForm={setExpenseForm} setExpenseEdit={setExpenseEdit} saveExpense={saveExpense} deleteExpense={deleteExpense} />
-        ))}
-        {expenseEdit === 'new' && (
-          <div style={{padding:'12px', background:'var(--paper)', border:'1px solid var(--ochre)', marginBottom:6}}>
-            <div className="grid-2" style={{gap:10, marginBottom:10}}>
-              <label className="field" style={{margin:0}}><span className="label">Description</span><input className="input" value={expenseForm.description||''} onChange={e=>setExpenseForm(f=>({...f,description:e.target.value}))} autoFocus/></label>
-              <label className="field" style={{margin:0}}><span className="label">Amount (AUD, per item)</span><input className="input" type="number" min="0" step="0.01" value={expenseForm.amount||''} onChange={e=>setExpenseForm(f=>({...f,amount:nonNegInput(e.target.value)}))}/></label>
-            </div>
-            <div className="grid-2" style={{gap:10, marginBottom:10}}>
-              <label className="field" style={{margin:0}}><span className="label">Quantity</span>
-                <QuantityInput value={expenseForm.quantity} onCommit={q => setExpenseForm(f=>({...f,quantity:q}))}/>
-              </label>
-              <label className="field" style={{margin:0}}><span className="label">Category</span>
-                <select className="select" value={expenseForm.category||'parts'} onChange={e=>setExpenseForm(f=>({...f,category:e.target.value}))}>
-                  {['tools','equipment','parts','software','other'].map(c=><option key={c}>{c}</option>)}
-                </select>
-              </label>
-              <label className="field" style={{margin:0}}><span className="label">Part status</span>
-                <select className="select" value={expenseForm.partStatus||''} onChange={e=>setExpenseForm(f=>({...f,partStatus:e.target.value}))}>
-                  <option value="">N/A</option>
-                  {['ordered','arrived','installed','returned'].map(s=><option key={s} value={s}>{s.charAt(0).toUpperCase()+s.slice(1)}</option>)}
-                </select>
-              </label>
-            </div>
-            <div className="grid-2" style={{gap:10, marginBottom:10}}>
-              <label className="field" style={{margin:0}}><span className="label">Date</span><input className="input" type="date" value={auDateToISO(expenseForm.date)} onChange={e=>setExpenseForm(f=>({...f,date:isoToAuDate(e.target.value)}))}/></label>
-              <label className="field" style={{margin:0}}><span className="label">Notes</span><input className="input" value={expenseForm.notes||''} onChange={e=>setExpenseForm(f=>({...f,notes:e.target.value}))}/></label>
-            </div>
-            <label style={{display:'flex',alignItems:'center',gap:8,cursor:'pointer',marginBottom:12,fontSize:13}}>
-              <input type="checkbox" checked={!!expenseForm.isSecondHand} onChange={e=>setExpenseForm(f=>({...f,isSecondHand:e.target.checked}))} style={{width:15,height:15}}/>
-              Second-hand
-            </label>
-            <div style={{display:'flex', gap:8}}>
-              <button className="btn btn-sm" onClick={() => saveExpense(expenseForm)}>Save expense</button>
-              <button className="btn btn-ghost btn-sm" onClick={() => { setExpenseEdit(null); setExpenseForm({}); }}>Cancel</button>
-            </div>
-          </div>
-        )}
-        {linkedExpenses.length > 0 && (
-          <div style={{display:'grid', gridTemplateColumns:'repeat(auto-fit, minmax(96px, 1fr))', gap:'10px 16px', padding:'10px 14px', background: profit >= 0 ? '#d8e7d0' : '#f3d5c5', marginTop:4}}>
-            <div><div className="mono" style={{fontSize:10, color:'var(--ink-2)'}}>ORDER TOTAL</div><div className="mono" style={{fontSize:14, fontWeight:600, color:'var(--ink-1)'}}>${(Number(form.total)||0).toLocaleString('en-AU',{minimumFractionDigits:2})}</div></div>
-            <div><div className="mono" style={{fontSize:10, color:'var(--ink-2)'}}>PAID</div><div className="mono" style={{fontSize:14, fontWeight:600, color:'var(--ink-1)'}}>${amountPaid.toLocaleString('en-AU',{minimumFractionDigits:2})}</div></div>
-            <div><div className="mono" style={{fontSize:10, color:'var(--ink-2)'}}>PARTS COST</div><div className="mono" style={{fontSize:14, fontWeight:600, color:'var(--rust)'}}>-${partsCost.toLocaleString('en-AU',{minimumFractionDigits:2})}</div></div>
-            {returnedCost > 0 && <div><div className="mono" style={{fontSize:10, color:'#345526'}}>RETURNED</div><div className="mono" style={{fontSize:14, fontWeight:600, color:'#345526'}}>+${returnedCost.toLocaleString('en-AU',{minimumFractionDigits:2})}</div></div>}
-            <div><div className="mono" style={{fontSize:10, color: profit >= 0 ? '#345526' : '#7a3a18'}}>PROFIT</div><div className="mono" style={{fontSize:14, fontWeight:600, color: profit >= 0 ? '#345526' : '#7a3a18'}}>${profit.toLocaleString('en-AU',{minimumFractionDigits:2})}</div></div>
-            <div><div className="mono" style={{fontSize:10, color:'var(--ink-2)'}}>MARGIN</div><div className="mono" style={{fontSize:14, fontWeight:600, color:'var(--ink-2)'}}>{profitRevenue ? Math.round(profit / profitRevenue * 100) : 0}%</div></div>
-          </div>
-        )}
-      </div>
-
-      <div style={{borderTop:'1px solid var(--line)', margin:'12px 0 16px'}}/>
-      <div style={{display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:10}}>
-        <div className="mono" style={{fontSize:10, letterSpacing:'.1em', color:'var(--ink-2)'}}>PAYMENT LOG</div>
-        <div style={{display:'flex', gap:8, alignItems:'center'}}>
-          <StatusPill value={orderPaymentStatus(form)} map={ORDER_PAYMENT_MAP} />
-          {!form.gratis && <span className="mono" style={{fontSize:11}}>
-            <span style={{color:'var(--eucalyptus)'}}>paid ${orderAmountPaid(form).toLocaleString()}</span>
-            {orderBalance(form) > 0 && <span style={{color:'var(--rust)'}}> · owing ${orderBalance(form).toLocaleString()}</span>}
-          </span>}
-          <button
-            className="btn btn-sm"
-            style={form.gratis
-              ? {background:'#ede7f6', color:'#4527a0', border:'1px solid #b39ddb', fontSize:11}
-              : {background:'transparent', color:'var(--ink-3)', border:'1px solid var(--border)', fontSize:11}}
-            onClick={() => saveNow({ gratis: !form.gratis })}
-            title={form.gratis ? 'Remove gratis flag, order will appear in reports again' : 'Mark as complimentary, hides from receivables and revenue reports'}>
-            {form.gratis ? <><Icon name="check" size={11}/> Gratis, click to unmark</> : 'Mark as Gratis'}
-          </button>
-          {form.id && (
-            <button
-              className="btn btn-sm"
-              disabled={cancelBusy}
-              style={form.cancelled
-                ? {background:'#f3d5c5', color:'#7a3a18', border:'1px solid #e3b9a3', fontSize:11}
-                : {background:'transparent', color:'var(--ink-3)', border:'1px solid var(--border)', fontSize:11}}
-              onClick={toggleCancelled}
-              title={form.cancelled ? 'Un-cancel, order will count in reports again' : "Mark cancelled, the work didn't go ahead. Excludes this order and its linked expenses from revenue/tax reports, but keeps the record."}>
-              {cancelBusy ? 'Saving…' : form.cancelled ? <><Icon name="check" size={11}/> Cancelled, click to unmark</> : 'Mark as Cancelled'}
-            </button>
-          )}
-        </div>
-      </div>
-      {form.gratis && (
-        <div style={{background:'#ede7f6', border:'1px solid #b39ddb', borderRadius:5, padding:'8px 12px', marginBottom:12, fontSize:12, color:'#4527a0'}}>
-          This order is marked <strong>gratis</strong>, it is excluded from revenue, receivables, and GST reports. The price on record is kept for reference only.
-        </div>
-      )}
-      {form.cancelled && (
-        <div style={{background:'#f3d5c5', border:'1px solid #e3b9a3', borderRadius:5, padding:'8px 12px', marginBottom:12, fontSize:12, color:'#7a3a18'}}>
-          This order is marked <strong>cancelled</strong>, the work never went ahead. It's excluded from revenue, receivables, and tax reports, and so are any expenses linked to it. The record is kept for reference only.
-        </div>
-      )}
-      {!form.gratis && (form.payments || []).length === 0 && <div className="mono" style={{fontSize:11, color:'var(--ink-3)', marginBottom:12}}>No payments recorded.</div>}
-      {(form.payments || []).map((p, i) => (
-        <div key={i} style={{display:'flex', alignItems:'center', gap:10, padding:'8px 12px', background:'var(--bg-elev)', border:'1px solid var(--line)', marginBottom:6}}>
-          <div style={{flex:1}}>
-            <span className="mono" style={{fontWeight:600}}>${Number(p.amount).toLocaleString()}</span>
-            <span className="mono" style={{fontSize:11, color:'var(--ink-2)', marginLeft:10}}>{p.method}</span>
-            {p.note && <span style={{fontSize:12, color:'var(--ink-2)', marginLeft:10}}>{p.note}</span>}
-          </div>
-          <span className="mono" style={{fontSize:10, color:'var(--ink-3)'}}>{p.date}</span>
-          <button className="icon-btn" style={{width:22, height:22, fontSize:14, color:'var(--ink-3)'}} onClick={() => removePayment(i)}>×</button>
-        </div>
-      ))}
-      {!form.gratis && orderBalance(form) > 0 && (
-        <button className="btn btn-ghost btn-sm" style={{fontSize:11, marginTop:4, marginBottom:4}}
-          onClick={() => setPayEntry(v => ({...v, amount: orderBalance(form).toFixed(2)}))}>
-          Pay in full (${orderBalance(form).toLocaleString('en-AU',{minimumFractionDigits:2})})
-        </button>
-      )}
-      <div style={{display:'grid', gridTemplateColumns:'100px 100px 130px 1fr auto', gap:8, alignItems:'end', marginTop:8}}>
-        <label className="field" style={{margin:0}}><span className="label">Amount</span><input className="input" type="number" min="0" step="0.01" placeholder="0.00" value={payEntry.amount} onChange={e=>setPayEntry(v=>({...v,amount:nonNegInput(e.target.value)}))}/></label>
-        <label className="field" style={{margin:0}}><span className="label">Method</span>
-          <select className="select" value={payEntry.method} onChange={e=>setPayEntry(v=>({...v,method:e.target.value}))}>
-            {['Cash','Card','Bank Transfer','Crypto','Other'].map(m => <option key={m}>{m}</option>)}
-          </select>
-        </label>
-        <label className="field" style={{margin:0}}><span className="label">Date received</span><input className="input" type="date" max={todayISODate()} value={payEntry.date} onChange={e=>setPayEntry(v=>({...v,date:e.target.value}))}/></label>
-        <label className="field" style={{margin:0}}><span className="label">Note (optional)</span><input className="input" placeholder="e.g. deposit, part payment" value={payEntry.note} onChange={e=>setPayEntry(v=>({...v,note:e.target.value}))}/></label>
-        <button className="btn btn-sm" style={{marginBottom:1}} onClick={addPayment}>Log</button>
-      </div>
-
-      {form.id && !form.gratis && (
-        <div style={{marginTop:16, padding:'14px', background:'var(--bg-elev)', border:'1px solid var(--line)'}}>
-          <div className="mono" style={{fontSize:10, letterSpacing:'.1em', color:'var(--ink-2)', marginBottom:10}}>PAYMENT PLAN</div>
-          {form.paymentPlan && form.paymentPlan.status === 'active' ? (() => {
-            const progress = paymentPlanProgress(form);
-            return (
-              <>
-                <div style={{fontSize:12, color:'var(--ink-2)', marginBottom:10}}>
-                  {progress.completed
-                    ? 'Fully paid off.'
-                    : progress.nextDue
-                    ? <>{progress.entries.filter(e=>e.status==='paid').length} of {progress.entries.length} instalments paid · next <strong>${progress.nextDue.amount.toLocaleString('en-AU',{minimumFractionDigits:2})}</strong> due {new Date(progress.nextDue.dueDate+'T00:00:00').toLocaleDateString('en-AU',{day:'2-digit',month:'short',year:'numeric'})}</>
-                    : <span style={{color:'var(--rust)'}}>Every instalment on this schedule is covered, but ${progress.remaining.toLocaleString('en-AU',{minimumFractionDigits:2})} is still outstanding on the order. Cancel this plan and set up a new one for the balance.</span>}
-                  {' · '}{form.paymentPlan.frequency} · {{manual:'staff-collected', customer:'customer pays in portal', auto:'auto-charged'}[form.paymentPlan.collectionMethod]}
-                </div>
-                <div style={{border:'1px solid var(--line)', marginBottom:10}}>
-                  {/* Payments are credited against the schedule in order, so only the
-                      next unpaid instalment can be marked off. Marking a later one
-                      would clear the earlier one instead, which reads as a bug. */}
-                  {(() => { const nextIdx = progress.entries.findIndex(x => x.status !== 'paid'); return progress.entries.map((e, i) => (
-                    <div key={i} style={{display:'flex', justifyContent:'space-between', alignItems:'center', padding:'6px 10px', borderBottom: i < progress.entries.length-1 ? '1px solid var(--line)' : 'none', fontSize:12}}>
-                      <span className="mono" style={{color:'var(--ink-3)'}}>{new Date(e.dueDate+'T00:00:00').toLocaleDateString('en-AU',{day:'2-digit',month:'short',year:'numeric'})}</span>
-                      <span className="mono" style={{fontWeight:600}}>${e.amount.toLocaleString('en-AU',{minimumFractionDigits:2})}</span>
-                      <span className="row-flex" style={{gap:8, alignItems:'center'}}>
-                        <span className={`tag ${e.status==='paid'?'tag-green':e.status==='overdue'?'tag-red':'tag-outline'}`} style={{fontSize:10}}>{e.status.toUpperCase()}</span>
-                        {canManagePlan && i === nextIdx && (
-                          <button className="btn btn-ghost btn-sm" style={{fontSize:11, padding:'2px 8px'}}
-                            title={`Log a $${e.owed.toFixed(2)} ${payEntry.method} payment dated today against this instalment. Change the method in the payment row above first if it wasn't ${payEntry.method}.`}
-                            onClick={() => markInstalmentPaid(e)}>Mark paid</button>
-                        )}
-                      </span>
-                    </div>
-                  )); })()}
-                </div>
-                {canManagePlan && !progress.completed && (
-                  <button className="btn btn-ghost btn-sm" style={{color:'var(--rust)'}} disabled={planBusy} onClick={cancelPlan}>Cancel plan</button>
+          <div className="field">
+            <span className="label">Line items</span>
+            {(form.lineItems||[]).map(li => {
+              const isHourly = li.kind === 'hourly';
+              const needsRecalc = !!li.needsDistanceRecalc;
+              return (
+              <div key={li.id} style={{display:'grid', gridTemplateColumns: needsRecalc ? '1fr 60px 110px 28px 28px' : '1fr 60px 110px 28px', gap:8, marginBottom:8}}>
+                <input className="input" placeholder="e.g. Custom software development" value={li.description}
+                  onChange={e => setForm(f => ({...f, lineItems: f.lineItems.map(x => x.id === li.id ? {...x, description: e.target.value} : x)}))} disabled={isAutoPartLine(li)}/>
+                <input className="input" type="number" min="1" step="1" placeholder={isHourly ? 'Hrs' : 'Qty'} value={li.qty||1}
+                  onChange={e => setForm(f => ({...f, lineItems: f.lineItems.map(x => x.id === li.id ? {...x, qty: Math.max(1, parseInt(e.target.value)||1)} : x)}))} disabled={isAutoPartLine(li)}/>
+                <input className="input" type="number" min="0" step="0.01" placeholder="Price ea." value={li.amount}
+                  onChange={e => setForm(f => ({...f, lineItems: f.lineItems.map(x => x.id === li.id ? {...x, amount: nonNegInput(e.target.value)} : x)}))} disabled={isAutoPartLine(li)}/>
+                {needsRecalc && (
+                  <button className="btn btn-ghost btn-sm" style={{padding:0}} title="Recalculate distance from the order's Location (or Shipping Address if Location is blank)"
+                    onClick={async () => {
+                      const svcName = li.serviceName || 'Callout';
+                      const rate = li.kmRate;
+                      const loc = (form.loc || form.shippingAddress || '').trim();
+                      if (!loc) { adminToast("Add the order's Location or Shipping Address first, then retry."); return; }
+                      try {
+                        const r = await fetch(`/api/admin/geocode-distance?address=${encodeURIComponent(loc)}`, { credentials:'include' });
+                        if (!r.ok) { adminToast(`Couldn't locate "${loc}", check the address.`); return; }
+                        const d = await r.json();
+                        const amount = Number.isFinite(rate) ? Math.round(rate * d.distKm * 100) / 100 : li.amount;
+                        const description = Number.isFinite(rate)
+                          ? `${svcName}, travel (${d.distKm}km from shop to "${loc}" @ $${rate}/km)`
+                          : `${svcName}, travel (${d.distKm}km from shop to "${loc}")`;
+                        setForm(f => ({...f, lineItems: f.lineItems.map(x => x.id === li.id ? {...x, description, amount} : x)}));
+                      } catch { adminToast('Distance lookup failed, try again.'); }
+                    }}><Icon name="refresh" size={12}/></button>
                 )}
-              </>
-            );
-          })() : canManagePlan ? (
-            <>
-              {form.paymentPlan && form.paymentPlan.status === 'defaulted' && (
-                <div style={{fontSize:12, color:'var(--rust)', fontWeight:600, marginBottom:10}}>
-                  Payment plan defaulted{form.paymentPlan.defaultedOnDueDate ? ` (instalment due ${form.paymentPlan.defaultedOnDueDate})` : ''}. Balance is immediately payable and the account should be referred for collection. Setting up a new plan below replaces it.
-                </div>
-              )}
-              {form.paymentPlan && form.paymentPlan.status === 'cancelled' && (
-                <div style={{fontSize:12, color:'var(--ink-3)', marginBottom:10}}>Previous payment plan cancelled. Setting up a new plan below replaces it.</div>
-              )}
-              <div style={{display:'grid', gridTemplateColumns:'110px 130px 170px 130px auto', gap:8, alignItems:'end', marginBottom:8}}>
-                <label className="field" style={{margin:0}}><span className="label">Instalment $</span>
-                  <input className="input" type="number" min="0" step="0.01" placeholder="0.00" value={planForm.installmentAmount} onChange={e=>setPlanForm(v=>({...v,installmentAmount:nonNegInput(e.target.value)}))}/></label>
-                <label className="field" style={{margin:0}}><span className="label">Frequency</span>
-                  <select className="select" value={planForm.frequency} onChange={e=>setPlanForm(v=>({...v,frequency:e.target.value}))}>
-                    <option value="weekly">Weekly</option>
-                    <option value="fortnightly">Fortnightly</option>
-                    <option value="monthly">Monthly</option>
-                  </select>
-                </label>
-                <label className="field" style={{margin:0}}><span className="label">Collection</span>
-                  <select className="select" value={planForm.collectionMethod} onChange={e=>setPlanForm(v=>({...v,collectionMethod:e.target.value}))}>
-                    <option value="manual">Staff collects</option>
-                    <option value="customer" disabled={!cardLookup?.exists}>Customer pays in portal{!cardLookup?.exists ? ' (needs portal account)' : ''}</option>
-                    <option value="auto" disabled={!cardLookup?.hasCard}>Auto-charge saved card{!cardLookup?.hasCard ? ' (needs saved card)' : ''}</option>
-                  </select>
-                </label>
-                <label className="field" style={{margin:0}}><span className="label">Start date</span>
-                  <input className="input" type="date" value={planForm.startDate} onChange={e=>setPlanForm(v=>({...v,startDate:e.target.value}))}/></label>
-                <button className="btn btn-sm" style={{marginBottom:1}} disabled={planBusy} onClick={savePlan}>{planBusy ? 'Saving…' : 'Create plan'}</button>
+                {isAutoPartLine(li)
+                  ? <span style={{fontSize:10, color:'var(--ink-3)', textAlign:'center', alignSelf:'center'}} title="Generated from a linked part, edit or remove the part instead">auto</span>
+                  : <button className="btn btn-ghost btn-sm" style={{padding:0, color:'var(--rust)'}}
+                      onClick={() => setForm(f => ({...f, lineItems: f.lineItems.filter(x => x.id !== li.id)}))}><Icon name="x" size={12}/></button>}
               </div>
-              {!cardLookup?.exists && form.email && (
-                <div style={{fontSize:11, color:'var(--ink-3)', marginBottom:8}}>No portal account found for this email yet, only staff-collected is available.</div>
-              )}
-              {cardLookup?.exists && !cardLookup?.hasCard && (
-                <div style={{fontSize:11, color:'var(--ink-3)', marginBottom:8}}>This customer has no saved card yet, auto-charge isn't available until they add one in the portal.</div>
-              )}
-              {planError && <div style={{fontSize:12, color:'#b91c1c'}}>{planError}</div>}
-            </>
-          ) : (
-            <div style={{fontSize:12, color:'var(--ink-3)'}}>Only managers can set up a payment plan.</div>
-          )}
-        </div>
-      )}
+              );
+            })}
+            <select className="select" value="" onChange={async e => {
+              const val = e.target.value;
+              if (!val) return;
+              e.target.value = '';
+              if (val === '__custom__') {
+                setForm(f => ({...f, lineItems: [...(f.lineItems||[]), { id: 'li-' + Date.now(), description:'', amount:'', qty:1 }]}));
+                return;
+              }
+              const svc = services.find(s => s.id === val);
+              if (!svc) return;
+              const items = await buildServiceLineItems(svc, form.loc || form.shippingAddress);
+              setForm(f => ({...f, lineItems: [...(f.lineItems||[]), ...items]}));
+              if (serviceNeedsPartsExpense(svc)) { setExpenseEdit('new'); setExpenseForm({ ...blankExpense(form.id), description: `${svc.name} - parts` }); }
+            }}>
+              <option value="">+ Add line item…</option>
+              <option value="__custom__">Custom line item</option>
+              {Object.entries(
+                services.reduce((groups, s) => {
+                  const cat = s.category || 'Other';
+                  (groups[cat] = groups[cat] || []).push(s);
+                  return groups;
+                }, {})
+              ).sort(([a], [b]) => a.localeCompare(b)).map(([cat, svcs]) => (
+                <optgroup key={cat} label={cat}>
+                  {svcs.map(s => <option key={s.id} value={s.id}>{s.name}{(s.price ?? s.priceLine) ? ` - ${s.price ?? s.priceLine}` : ''}</option>)}
+                </optgroup>
+              ))}
+            </select>
+            {(form.lineItems||[]).length > 0 && (
+              <div style={{marginTop:8, fontSize:12, color:'var(--ink-3)'}}>Line items total: <strong>${(form.lineItems||[]).reduce((s,i)=>s+liTotal(i),0).toLocaleString('en-AU',{minimumFractionDigits:2})}</strong> - order total below is kept in sync.</div>
+            )}
+          </div>
 
-      {form.id && (
-        <div style={{marginTop:16, padding:'14px', background:'#fbeae1', border:'1px solid #e3b9a3'}}>
-          <div className="mono" style={{fontSize:10, letterSpacing:'.1em', color:'#7a3a18', marginBottom:10}}>REFUND</div>
-          {form.refund ? (
-            <div style={{fontSize:13, color:'#7a3a18'}}>
-              Refunded <strong>${Number(form.refund.amount).toLocaleString('en-AU',{minimumFractionDigits:2})}</strong> via {form.refund.method === 'stripe' ? 'Stripe (original payment)' : form.refund.method === 'cash' ? 'cash' : 'store credit'} on {new Date(form.refund.date).toLocaleDateString('en-AU',{day:'2-digit',month:'short',year:'numeric'})}.
+          <div className="field">
+            <span className="label">Discount</span>
+            <div style={{display:'grid', gridTemplateColumns:'110px 1fr', gap:8, marginBottom:8}}>
+              <select className="select" value={form.discountType || 'percent'} onChange={e=>setForm({...form, discountType:e.target.value})}>
+                <option value="percent">Percent (%)</option>
+                <option value="fixed">Dollar ($)</option>
+              </select>
+              <input className="input" type="number" min="0" step="0.01" placeholder={form.discountType === 'fixed' ? 'e.g. 20.00' : 'e.g. 10'}
+                value={form.discountValue || ''} onChange={e=>setForm({...form, discountValue:nonNegInput(e.target.value)})}/>
             </div>
-          ) : (
-            <>
-              <div style={{fontSize:12, color:'var(--ink-2)', marginBottom:10}}>Ask the customer whether they want their money back or store credit, then choose below. The order is marked refunded. {isWebsiteOrderClient(form) ? 'This was a website order, so the customer is emailed automatically.' : 'No email is sent, so let the customer know yourself.'}</div>
-              {maxRefund > 0 && (
-                <button className="btn btn-ghost btn-sm" style={{fontSize:11, marginBottom:8}}
-                  onClick={() => setRefundEntry(v => ({...v, amount: maxRefund.toFixed(2)}))}>
-                  Refund in full (${maxRefund.toLocaleString('en-AU',{minimumFractionDigits:2})})
+            <input className="input" list="discount-reason-presets" value={form.discountLabel || ''} onChange={e=>setForm({...form, discountLabel:e.target.value})}
+              placeholder="Reason (optional), e.g. Multi-service discount, Loyalty discount"/>
+            <datalist id="discount-reason-presets">
+              {['Multi-service discount','Loyalty discount','Returning customer','Goodwill / service recovery','Staff discount','Bundle discount','Referral discount'].map(l => <option key={l} value={l}/>)}
+            </datalist>
+            {Number(form.discountAmount) > 0 && (
+              <div style={{marginTop:8, fontSize:12, color:'var(--rust)'}}>{form.discountLabel || 'Discount'} applied: <strong>-${Number(form.discountAmount).toLocaleString('en-AU',{minimumFractionDigits:2})}</strong></div>
+            )}
+          </div>
+
+          <label className="field"><span className="label">Items summary</span><input className="input" value={form.items||''} onChange={e=>setForm({...form,items:e.target.value})} placeholder="Shown in order lists"/></label>
+
+          <div style={{borderTop:'1px solid var(--line)', margin:'12px 0 16px'}}/>
+          <label className="field"><span className="label">Order Total (AUD){(form.lineItems||[]).length > 0 && <span style={{color:'var(--ink-3)', fontWeight:400}}> - set by line items{Number(form.discountAmount) > 0 ? ' less discount' : ''}</span>}</span>
+            <input className="input" type="number" min="0" step="0.01" disabled={(form.lineItems||[]).length > 0} value={form.total||''} onChange={e=>setForm({...form,total:Number(e.target.value)})}/>
+          </label>
+
+          <div style={{marginBottom:12}}>
+            <div style={{display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:8}}>
+              <div className="mono" style={{fontSize:10, color:'var(--ink-2)'}}>LINKED EXPENSES ({linkedExpenses.length})</div>
+              {expenseEdit !== 'new' && <button className="btn btn-ghost btn-sm" style={{fontSize:11}} onClick={() => { setExpenseEdit('new'); setExpenseForm(blankExpense(form.id)); }}>+ Add expense</button>}
+            </div>
+            {linkedExpenses.length === 0 && expenseEdit !== 'new' && <div className="mono" style={{fontSize:11, color:'var(--ink-3)', marginBottom:8}}>No expenses linked.</div>}
+            {linkedExpenses.map(e => (
+              <ExpenseRow key={e.id} e={e} isEditing={expenseEdit === e.id} expenseForm={expenseForm}
+                setExpenseForm={setExpenseForm} setExpenseEdit={setExpenseEdit} saveExpense={saveExpense} deleteExpense={deleteExpense} />
+            ))}
+            {expenseEdit === 'new' && (
+              <div style={{padding:'12px', background:'var(--paper)', border:'1px solid var(--ochre)', marginBottom:6}}>
+                <div className="grid-2" style={{gap:10, marginBottom:10}}>
+                  <label className="field" style={{margin:0}}><span className="label">Description</span><input className="input" value={expenseForm.description||''} onChange={e=>setExpenseForm(f=>({...f,description:e.target.value}))} autoFocus/></label>
+                  <label className="field" style={{margin:0}}><span className="label">Amount (AUD, per item)</span><input className="input" type="number" min="0" step="0.01" value={expenseForm.amount||''} onChange={e=>setExpenseForm(f=>({...f,amount:nonNegInput(e.target.value)}))}/></label>
+                </div>
+                <div className="grid-2" style={{gap:10, marginBottom:10}}>
+                  <label className="field" style={{margin:0}}><span className="label">Quantity</span>
+                    <QuantityInput value={expenseForm.quantity} onCommit={q => setExpenseForm(f=>({...f,quantity:q}))}/>
+                  </label>
+                  <label className="field" style={{margin:0}}><span className="label">Category</span>
+                    <select className="select" value={expenseForm.category||'parts'} onChange={e=>setExpenseForm(f=>({...f,category:e.target.value}))}>
+                      {['tools','equipment','parts','software','other'].map(c=><option key={c}>{c}</option>)}
+                    </select>
+                  </label>
+                  <label className="field" style={{margin:0}}><span className="label">Part status</span>
+                    <select className="select" value={expenseForm.partStatus||''} onChange={e=>setExpenseForm(f=>({...f,partStatus:e.target.value}))}>
+                      <option value="">N/A</option>
+                      {['ordered','arrived','installed','returned'].map(s=><option key={s} value={s}>{s.charAt(0).toUpperCase()+s.slice(1)}</option>)}
+                    </select>
+                  </label>
+                </div>
+                <div className="grid-2" style={{gap:10, marginBottom:10}}>
+                  <label className="field" style={{margin:0}}><span className="label">Date</span><input className="input" type="date" value={auDateToISO(expenseForm.date)} onChange={e=>setExpenseForm(f=>({...f,date:isoToAuDate(e.target.value)}))}/></label>
+                  <label className="field" style={{margin:0}}><span className="label">Notes</span><input className="input" value={expenseForm.notes||''} onChange={e=>setExpenseForm(f=>({...f,notes:e.target.value}))}/></label>
+                </div>
+                <label style={{display:'flex',alignItems:'center',gap:8,cursor:'pointer',marginBottom:12,fontSize:13}}>
+                  <input type="checkbox" checked={!!expenseForm.isSecondHand} onChange={e=>setExpenseForm(f=>({...f,isSecondHand:e.target.checked}))} style={{width:15,height:15}}/>
+                  Second-hand
+                </label>
+                <div style={{display:'flex', gap:8}}>
+                  <button className="btn btn-sm" onClick={() => saveExpense(expenseForm)}>Save expense</button>
+                  <button className="btn btn-ghost btn-sm" onClick={() => { setExpenseEdit(null); setExpenseForm({}); }}>Cancel</button>
+                </div>
+              </div>
+            )}
+            {linkedExpenses.length > 0 && (
+              <div style={{display:'grid', gridTemplateColumns:'repeat(auto-fit, minmax(96px, 1fr))', gap:'10px 16px', padding:'10px 14px', background: profit >= 0 ? '#d8e7d0' : '#f3d5c5', marginTop:4}}>
+                <div><div className="mono" style={{fontSize:10, color:'var(--ink-2)'}}>ORDER TOTAL</div><div className="mono" style={{fontSize:14, fontWeight:600, color:'var(--ink-1)'}}>${(Number(form.total)||0).toLocaleString('en-AU',{minimumFractionDigits:2})}</div></div>
+                <div><div className="mono" style={{fontSize:10, color:'var(--ink-2)'}}>PAID</div><div className="mono" style={{fontSize:14, fontWeight:600, color:'var(--ink-1)'}}>${amountPaid.toLocaleString('en-AU',{minimumFractionDigits:2})}</div></div>
+                <div><div className="mono" style={{fontSize:10, color:'var(--ink-2)'}}>PARTS COST</div><div className="mono" style={{fontSize:14, fontWeight:600, color:'var(--rust)'}}>-${partsCost.toLocaleString('en-AU',{minimumFractionDigits:2})}</div></div>
+                {returnedCost > 0 && <div><div className="mono" style={{fontSize:10, color:'#345526'}}>RETURNED</div><div className="mono" style={{fontSize:14, fontWeight:600, color:'#345526'}}>+${returnedCost.toLocaleString('en-AU',{minimumFractionDigits:2})}</div></div>}
+                <div><div className="mono" style={{fontSize:10, color: profit >= 0 ? '#345526' : '#7a3a18'}}>PROFIT</div><div className="mono" style={{fontSize:14, fontWeight:600, color: profit >= 0 ? '#345526' : '#7a3a18'}}>${profit.toLocaleString('en-AU',{minimumFractionDigits:2})}</div></div>
+                <div><div className="mono" style={{fontSize:10, color:'var(--ink-2)'}}>MARGIN</div><div className="mono" style={{fontSize:14, fontWeight:600, color:'var(--ink-2)'}}>{profitRevenue ? Math.round(profit / profitRevenue * 100) : 0}%</div></div>
+              </div>
+            )}
+          </div>
+
+        </div>
+        <div className="order-col">
+          <label className="field"><span className="label">Fulfilment</span>
+            <select className="select" value={form.fulfilment||'pending'} onChange={e=>setForm({...form,fulfilment:e.target.value})}>
+              {['pending','ordering','building','testing','packed','shipped','fulfilled','refunded'].map(s => <option key={s}>{s}</option>)}
+            </select>
+          </label>
+          <label className="field">
+            <span className="label">Australia Post Tracking Number</span>
+            <input className="input" value={form.trackingNumber||''} onChange={e=>setForm({...form,trackingNumber:e.target.value})} placeholder="e.g. 7ABC1234567890" />
+          </label>
+          {form.trackingNumber && (
+            <div style={{marginBottom:14}}>
+              <a href={`https://auspost.com.au/mypost/track/#/details/${form.trackingNumber}`} target="_blank" rel="noreferrer" style={{display:'inline-flex', alignItems:'center', gap:4, fontSize:13, color:'var(--rust)'}}>Preview tracking link <Icon name="externalLink" size={11}/></a>
+            </div>
+          )}
+
+          {(() => {
+            const f = form.fulfilment || 'pending';
+            if (f === 'testing') return (
+              <div style={{padding:'14px', background:'#fff4d6', border:'1px solid #e6cc88', marginBottom:14}}>
+                <div className="mono" style={{fontSize:10, color:'#7a5d10', marginBottom:8}}>TESTING COMPLETE?</div>
+                <button className="btn btn-sm" style={{background:'#0e4a8c', color:'#fff', border:'none'}} onClick={() => saveNow({ fulfilment:'packed' })}>Mark as Packed <Icon name="chevronRight" size={11}/></button>
+              </div>
+            );
+            if (f === 'packed') return (
+              <div style={{padding:'14px', background:'#dceaf5', border:'1px solid #9ec4e8', marginBottom:14}}>
+                <div className="mono" style={{fontSize:10, color:'#1668c8', marginBottom:8}}>READY TO SHIP?</div>
+                {!form.trackingNumber && <div style={{display:'flex', alignItems:'center', gap:6, fontSize:12, color:'var(--rust)', marginBottom:8}}><Icon name="alertTriangle" size={13}/> Add a tracking number above before marking as shipped.</div>}
+                <button className="btn btn-sm" style={{background:'var(--ink)', color:'var(--paper)', border:'none', opacity: form.trackingNumber ? 1 : 0.5}} disabled={!form.trackingNumber} onClick={() => saveNow({ fulfilment:'shipped' })}>Mark as Shipped <Icon name="chevronRight" size={11}/></button>
+              </div>
+            );
+            if (f === 'shipped') return (
+              <div style={{padding:'14px', background:'var(--bg-elev)', border:'1px solid var(--line)', marginBottom:14}}>
+                <div style={{display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:8}}>
+                  <div className="mono" style={{fontSize:10, color:'var(--ink-2)'}}>PARCEL TRACKING</div>
+                  <button className="btn btn-ghost btn-sm" style={{fontSize:11}} onClick={checkTracking} disabled={trackingBusy}>{trackingBusy ? 'Checking…' : 'Check now'}</button>
+                </div>
+                {(() => {
+                  // The fresh result after Check now, else what was saved by the last check.
+                  const shown = trackingResult && !trackingResult.error ? trackingResult
+                    : form.lastTrackingStatus ? { raw: form.lastTrackingStatus, events: form.trackingEvents || [], saved: true } : null;
+                  const when = d => { const t = Date.parse(d); return Number.isFinite(t) ? new Date(t).toLocaleString('en-AU', { day:'numeric', month:'short', hour:'numeric', minute:'2-digit' }) : d; };
+                  return shown && (
+                    <div style={{marginBottom:8}}>
+                      <div style={{fontSize:13, fontWeight:600, marginBottom:4}}>{shown.saved ? 'Last known: ' : ''}{shown.raw}</div>
+                      {(shown.events || []).slice(0,3).map((e,i) => (
+                        <div key={i} style={{fontSize:11, color:'var(--ink-2)', padding:'3px 0', borderTop: i > 0 ? '1px solid var(--line)' : 'none'}}>
+                          {e.date && <span className="mono" style={{color:'var(--ink-3)', marginRight:8}}>{when(e.date)}</span>}
+                          {e.description}{e.location ? ` - ${e.location}` : ''}
+                        </div>
+                      ))}
+                    </div>
+                  );
+                })()}
+                {trackingResult?.error && <div style={{fontSize:12, color:'var(--rust)', marginBottom:8}}>{trackingResult.error}</div>}
+                <button className="btn btn-sm" style={{background:'#345526', color:'#fff', border:'none'}} onClick={() => saveNow({ fulfilment:'fulfilled' })}>Mark as Delivered manually <Icon name="chevronRight" size={11}/></button>
+              </div>
+            );
+            return null;
+          })()}
+
+          {(form.parts || []).length > 0 && <>
+            <div style={{borderTop:'1px solid var(--line)', margin:'12px 0 16px'}}/>
+            <div className="mono" style={{fontSize:10, letterSpacing:'.1em', color:'var(--ink-2)', marginBottom:10}}>PARTS TRACKING</div>
+            {(form.parts || []).map((part, i) => {
+              const PART_STATUSES = ['pending','ordered','delivered','installed'];
+              const statusColors = { pending:'var(--ink-3)', ordered:'#1668c8', delivered:'#7a5d10', installed:'#345526' };
+              return (
+                <div key={part.id || i} style={{padding:'10px 14px', background:'var(--bg-elev)', border:'1px solid var(--line)', marginBottom:6}}>
+                  <div style={{display:'flex', justifyContent:'space-between', alignItems:'center', gap:10, flexWrap:'wrap'}}>
+                    <div style={{flex:1, minWidth:0}}>
+                      <div style={{fontWeight:500, fontSize:13}}>{part.name}{part.qty > 1 ? <span style={{color:'var(--ink-3)', fontWeight:400}}> × {part.qty}</span> : ''}</div>
+                      {part.orderedAt && <div className="mono" style={{fontSize:10, color:'var(--ink-3)', marginTop:2}}>Ordered {part.orderedAt}{part.deliveredAt ? ` · Delivered ${part.deliveredAt}` : ''}{part.installedAt ? ` · Installed ${part.installedAt}` : ''}</div>}
+                    </div>
+                    <div style={{display:'flex', gap:4, flexWrap:'wrap'}}>
+                      {PART_STATUSES.map(s => {
+                        const active = part.status === s;
+                        return (
+                          <button key={s} className="btn btn-sm" style={{fontSize:10, padding:'2px 8px', background: active ? statusColors[s] : 'transparent', color: active ? '#fff' : statusColors[s], border:`1px solid ${statusColors[s]}`, cursor: active ? 'default' : 'pointer'}}
+                            onClick={() => {
+                              if (active) return;
+                              const dateStr = new Date().toLocaleDateString('en-AU', { day:'2-digit', month:'short', year:'numeric' });
+                              const patch = { status: s };
+                              if (s === 'ordered' && !part.orderedAt) patch.orderedAt = dateStr;
+                              if (s === 'delivered' && !part.deliveredAt) patch.deliveredAt = dateStr;
+                              if (s === 'installed' && !part.installedAt) patch.installedAt = dateStr;
+                              setForm(f => {
+                                const newParts = f.parts.map((p, pi) => pi === i ? { ...p, ...patch } : p);
+                                const STAGE_ORDER = ['pending','ordering','building','testing','packed','shipped','fulfilled','refunded'];
+                                const currentStage = STAGE_ORDER.indexOf(f.fulfilment || 'pending');
+                                let derived = f.fulfilment || 'pending';
+                                if (newParts.some(p => ['ordered','delivered','installed'].includes(p.status))) derived = 'ordering';
+                                if (newParts.every(p => ['delivered','installed'].includes(p.status))) derived = 'building';
+                                if (newParts.every(p => p.status === 'installed')) derived = 'testing';
+                                const derivedStage = STAGE_ORDER.indexOf(derived);
+                                const fulfilment = derivedStage > currentStage ? derived : f.fulfilment;
+                                const updated = { ...f, parts: newParts, fulfilment };
+                                saveNow({ parts: newParts, fulfilment });
+                                return updated;
+                              });
+                            }}
+                          >{s}</button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </>}
+
+          <div style={{borderTop:'1px solid var(--line)', margin:'12px 0 16px'}}/>
+          <div style={{display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:10}}>
+            <div className="mono" style={{fontSize:10, letterSpacing:'.1em', color:'var(--ink-2)'}}>PAYMENT LOG</div>
+            <div style={{display:'flex', gap:8, alignItems:'center'}}>
+              <StatusPill value={orderPaymentStatus(form)} map={ORDER_PAYMENT_MAP} />
+              {!form.gratis && <span className="mono" style={{fontSize:11}}>
+                <span style={{color:'var(--eucalyptus)'}}>paid ${orderAmountPaid(form).toLocaleString()}</span>
+                {orderBalance(form) > 0 && <span style={{color:'var(--rust)'}}> · owing ${orderBalance(form).toLocaleString()}</span>}
+              </span>}
+              <button
+                className="btn btn-sm"
+                style={form.gratis
+                  ? {background:'#ede7f6', color:'#4527a0', border:'1px solid #b39ddb', fontSize:11}
+                  : {background:'transparent', color:'var(--ink-3)', border:'1px solid var(--border)', fontSize:11}}
+                onClick={() => saveNow({ gratis: !form.gratis })}
+                title={form.gratis ? 'Remove gratis flag, order will appear in reports again' : 'Mark as complimentary, hides from receivables and revenue reports'}>
+                {form.gratis ? <><Icon name="check" size={11}/> Gratis, click to unmark</> : 'Mark as Gratis'}
+              </button>
+              {form.id && (
+                <button
+                  className="btn btn-sm"
+                  disabled={cancelBusy}
+                  style={form.cancelled
+                    ? {background:'#f3d5c5', color:'#7a3a18', border:'1px solid #e3b9a3', fontSize:11}
+                    : {background:'transparent', color:'var(--ink-3)', border:'1px solid var(--border)', fontSize:11}}
+                  onClick={toggleCancelled}
+                  title={form.cancelled ? 'Un-cancel, order will count in reports again' : "Mark cancelled, the work didn't go ahead. Excludes this order and its linked expenses from revenue/tax reports, but keeps the record."}>
+                  {cancelBusy ? 'Saving…' : form.cancelled ? <><Icon name="check" size={11}/> Cancelled, click to unmark</> : 'Mark as Cancelled'}
                 </button>
               )}
-              <div style={{display:'grid', gridTemplateColumns:'1fr 120px auto', gap:8, alignItems:'end'}}>
-                <label className="field" style={{margin:0}}><span className="label">Method</span>
-                  <select className="select" value={refundEntry.method} onChange={e=>setRefundEntry(v=>({...v,method:e.target.value}))}>
-                    <option value="stripe">Money back (Stripe)</option>
-                    <option value="cash">Cash</option>
-                    <option value="store-credit">Store credit</option>
-                  </select>
-                </label>
-                <label className="field" style={{margin:0}}><span className="label">Amount</span><input className="input" type="number" min="0" max={maxRefund.toFixed(2)} step="0.01" placeholder={Number(form.total||0).toFixed(2)} value={refundEntry.amount} onChange={e=>setRefundEntry(v=>({...v,amount:nonNegInput(e.target.value)}))}/></label>
-                <button className="btn btn-sm" style={{background:'#7a3a18', color:'#fff', border:'none', marginBottom:1}} onClick={doRefund} disabled={refundBusy}>{refundBusy ? 'Processing…' : 'Issue Refund'}</button>
-              </div>
-              {refundEntry.method === 'store-credit' && <div style={{fontSize:11, color:'var(--ink-3)', marginTop:6}}>Store credit requires the customer to have an account with email {form.email || '(none set)'}.</div>}
-              {refundError && <div style={{fontSize:12, color:'#b91c1c', marginTop:8}}>{refundError}</div>}
-            </>
-          )}
-        </div>
-      )}
-
-      <div style={{borderTop:'1px solid var(--line)', margin:'16px 0 16px'}}/>
-      <div className="mono" style={{fontSize:10, letterSpacing:'.1em', color:'var(--ink-2)', marginBottom:10}}>ORDER UPDATES (VISIBLE TO CUSTOMER)</div>
-      {(form.updates || []).length === 0 && <div className="mono" style={{fontSize:11, color:'var(--ink-3)', marginBottom:12}}>No updates posted.</div>}
-      {(form.updates || []).map((u, i) => (
-        <div key={i} style={{display:'flex', alignItems:'flex-start', gap:10, padding:'8px 12px', background:'var(--bg-elev)', border:'1px solid var(--line)', marginBottom:6}}>
-          <div style={{flex:1}}>
-            <span className="tag tag-outline" style={{fontSize:10, marginRight:8}}>{u.type}</span>
-            <span style={{fontSize:13}}>{u.text}</span>
+            </div>
           </div>
-          <span className="mono" style={{fontSize:10, color:'var(--ink-3)', whiteSpace:'nowrap'}}>{u.date}</span>
-          <button className="icon-btn" style={{width:22, height:22, fontSize:14, color:'var(--ink-3)'}} onClick={() => removeUpdate(i)}>×</button>
+          {form.gratis && (
+            <div style={{background:'#ede7f6', border:'1px solid #b39ddb', borderRadius:5, padding:'8px 12px', marginBottom:12, fontSize:12, color:'#4527a0'}}>
+              This order is marked <strong>gratis</strong>, it is excluded from revenue, receivables, and GST reports. The price on record is kept for reference only.
+            </div>
+          )}
+          {form.cancelled && (
+            <div style={{background:'#f3d5c5', border:'1px solid #e3b9a3', borderRadius:5, padding:'8px 12px', marginBottom:12, fontSize:12, color:'#7a3a18'}}>
+              This order is marked <strong>cancelled</strong>, the work never went ahead. It's excluded from revenue, receivables, and tax reports, and so are any expenses linked to it. The record is kept for reference only.
+            </div>
+          )}
+          {!form.gratis && (form.payments || []).length === 0 && <div className="mono" style={{fontSize:11, color:'var(--ink-3)', marginBottom:12}}>No payments recorded.</div>}
+          {(form.payments || []).map((p, i) => (
+            <div key={i} style={{display:'flex', alignItems:'center', gap:10, padding:'8px 12px', background:'var(--bg-elev)', border:'1px solid var(--line)', marginBottom:6}}>
+              <div style={{flex:1}}>
+                <span className="mono" style={{fontWeight:600}}>${Number(p.amount).toLocaleString()}</span>
+                <span className="mono" style={{fontSize:11, color:'var(--ink-2)', marginLeft:10}}>{p.method}</span>
+                {p.note && <span style={{fontSize:12, color:'var(--ink-2)', marginLeft:10}}>{p.note}</span>}
+              </div>
+              <span className="mono" style={{fontSize:10, color:'var(--ink-3)'}}>{p.date}</span>
+              <button className="icon-btn" style={{width:22, height:22, fontSize:14, color:'var(--ink-3)'}} onClick={() => removePayment(i)}>×</button>
+            </div>
+          ))}
+          {!form.gratis && orderBalance(form) > 0 && (
+            <button className="btn btn-ghost btn-sm" style={{fontSize:11, marginTop:4, marginBottom:4}}
+              onClick={() => setPayEntry(v => ({...v, amount: orderBalance(form).toFixed(2)}))}>
+              Pay in full (${orderBalance(form).toLocaleString('en-AU',{minimumFractionDigits:2})})
+            </button>
+          )}
+          <div className="inline-form-row pay-row" style={{marginTop:8}}>
+            <label className="field" style={{margin:0}}><span className="label">Amount</span><input className="input" type="number" min="0" step="0.01" placeholder="0.00" value={payEntry.amount} onChange={e=>setPayEntry(v=>({...v,amount:nonNegInput(e.target.value)}))}/></label>
+            <label className="field" style={{margin:0}}><span className="label">Method</span>
+              <select className="select" value={payEntry.method} onChange={e=>setPayEntry(v=>({...v,method:e.target.value}))}>
+                {['Cash','Card','Bank Transfer','Crypto','Other'].map(m => <option key={m}>{m}</option>)}
+              </select>
+            </label>
+            <label className="field" style={{margin:0}}><span className="label">Date received</span><input className="input" type="date" max={todayISODate()} value={payEntry.date} onChange={e=>setPayEntry(v=>({...v,date:e.target.value}))}/></label>
+            <label className="field" style={{margin:0}}><span className="label">Note (optional)</span><input className="input" placeholder="e.g. deposit, part payment" value={payEntry.note} onChange={e=>setPayEntry(v=>({...v,note:e.target.value}))}/></label>
+            <button className="btn btn-sm" style={{marginBottom:1}} onClick={addPayment}>Log</button>
+          </div>
+
+          {form.id && !form.gratis && (
+            <div style={{marginTop:16, padding:'14px', background:'var(--bg-elev)', border:'1px solid var(--line)'}}>
+              <div className="mono" style={{fontSize:10, letterSpacing:'.1em', color:'var(--ink-2)', marginBottom:10}}>PAYMENT PLAN</div>
+              {form.paymentPlan && form.paymentPlan.status === 'active' ? (() => {
+                const progress = paymentPlanProgress(form);
+                return (
+                  <>
+                    <div style={{fontSize:12, color:'var(--ink-2)', marginBottom:10}}>
+                      {progress.completed
+                        ? 'Fully paid off.'
+                        : progress.nextDue
+                        ? <>{progress.entries.filter(e=>e.status==='paid').length} of {progress.entries.length} instalments paid · next <strong>${progress.nextDue.amount.toLocaleString('en-AU',{minimumFractionDigits:2})}</strong> due {new Date(progress.nextDue.dueDate+'T00:00:00').toLocaleDateString('en-AU',{day:'2-digit',month:'short',year:'numeric'})}</>
+                        : <span style={{color:'var(--rust)'}}>Every instalment on this schedule is covered, but ${progress.remaining.toLocaleString('en-AU',{minimumFractionDigits:2})} is still outstanding on the order. Cancel this plan and set up a new one for the balance.</span>}
+                      {' · '}{form.paymentPlan.frequency} · {{manual:'staff-collected', customer:'customer pays in portal', auto:'auto-charged'}[form.paymentPlan.collectionMethod]}
+                    </div>
+                    <div style={{border:'1px solid var(--line)', marginBottom:10}}>
+                      {/* Payments are credited against the schedule in order, so only the
+                          next unpaid instalment can be marked off. Marking a later one
+                          would clear the earlier one instead, which reads as a bug. */}
+                      {(() => { const nextIdx = progress.entries.findIndex(x => x.status !== 'paid'); return progress.entries.map((e, i) => (
+                        <div key={i} style={{display:'flex', justifyContent:'space-between', alignItems:'center', padding:'6px 10px', borderBottom: i < progress.entries.length-1 ? '1px solid var(--line)' : 'none', fontSize:12}}>
+                          <span className="mono" style={{color:'var(--ink-3)'}}>{new Date(e.dueDate+'T00:00:00').toLocaleDateString('en-AU',{day:'2-digit',month:'short',year:'numeric'})}</span>
+                          <span className="mono" style={{fontWeight:600}}>${e.amount.toLocaleString('en-AU',{minimumFractionDigits:2})}</span>
+                          <span className="row-flex" style={{gap:8, alignItems:'center'}}>
+                            <span className={`tag ${e.status==='paid'?'tag-green':e.status==='overdue'?'tag-red':'tag-outline'}`} style={{fontSize:10}}>{e.status.toUpperCase()}</span>
+                            {canManagePlan && i === nextIdx && (
+                              <button className="btn btn-ghost btn-sm" style={{fontSize:11, padding:'2px 8px'}}
+                                title={`Log a $${e.owed.toFixed(2)} ${payEntry.method} payment dated today against this instalment. Change the method in the payment row above first if it wasn't ${payEntry.method}.`}
+                                onClick={() => markInstalmentPaid(e)}>Mark paid</button>
+                            )}
+                          </span>
+                        </div>
+                      )); })()}
+                    </div>
+                    {canManagePlan && !progress.completed && (
+                      <button className="btn btn-ghost btn-sm" style={{color:'var(--rust)'}} disabled={planBusy} onClick={cancelPlan}>Cancel plan</button>
+                    )}
+                  </>
+                );
+              })() : canManagePlan ? (
+                <>
+                  {form.paymentPlan && form.paymentPlan.status === 'defaulted' && (
+                    <div style={{fontSize:12, color:'var(--rust)', fontWeight:600, marginBottom:10}}>
+                      Payment plan defaulted{form.paymentPlan.defaultedOnDueDate ? ` (instalment due ${form.paymentPlan.defaultedOnDueDate})` : ''}. Balance is immediately payable and the account should be referred for collection. Setting up a new plan below replaces it.
+                    </div>
+                  )}
+                  {form.paymentPlan && form.paymentPlan.status === 'cancelled' && (
+                    <div style={{fontSize:12, color:'var(--ink-3)', marginBottom:10}}>Previous payment plan cancelled. Setting up a new plan below replaces it.</div>
+                  )}
+                  <div className="inline-form-row plan-row" style={{marginBottom:8}}>
+                    <label className="field" style={{margin:0}}><span className="label">Instalment $</span>
+                      <input className="input" type="number" min="0" step="0.01" placeholder="0.00" value={planForm.installmentAmount} onChange={e=>setPlanForm(v=>({...v,installmentAmount:nonNegInput(e.target.value)}))}/></label>
+                    <label className="field" style={{margin:0}}><span className="label">Frequency</span>
+                      <select className="select" value={planForm.frequency} onChange={e=>setPlanForm(v=>({...v,frequency:e.target.value}))}>
+                        <option value="weekly">Weekly</option>
+                        <option value="fortnightly">Fortnightly</option>
+                        <option value="monthly">Monthly</option>
+                      </select>
+                    </label>
+                    <label className="field" style={{margin:0}}><span className="label">Collection</span>
+                      <select className="select" value={planForm.collectionMethod} onChange={e=>setPlanForm(v=>({...v,collectionMethod:e.target.value}))}>
+                        <option value="manual">Staff collects</option>
+                        <option value="customer" disabled={!cardLookup?.exists}>Customer pays in portal{!cardLookup?.exists ? ' (needs portal account)' : ''}</option>
+                        <option value="auto" disabled={!cardLookup?.hasCard}>Auto-charge saved card{!cardLookup?.hasCard ? ' (needs saved card)' : ''}</option>
+                      </select>
+                    </label>
+                    <label className="field" style={{margin:0}}><span className="label">Start date</span>
+                      <input className="input" type="date" value={planForm.startDate} onChange={e=>setPlanForm(v=>({...v,startDate:e.target.value}))}/></label>
+                    <button className="btn btn-sm" style={{marginBottom:1}} disabled={planBusy} onClick={savePlan}>{planBusy ? 'Saving…' : 'Create plan'}</button>
+                  </div>
+                  {!cardLookup?.exists && form.email && (
+                    <div style={{fontSize:11, color:'var(--ink-3)', marginBottom:8}}>No portal account found for this email yet, only staff-collected is available.</div>
+                  )}
+                  {cardLookup?.exists && !cardLookup?.hasCard && (
+                    <div style={{fontSize:11, color:'var(--ink-3)', marginBottom:8}}>This customer has no saved card yet, auto-charge isn't available until they add one in the portal.</div>
+                  )}
+                  {planError && <div style={{fontSize:12, color:'#b91c1c'}}>{planError}</div>}
+                </>
+              ) : (
+                <div style={{fontSize:12, color:'var(--ink-3)'}}>Only managers can set up a payment plan.</div>
+              )}
+            </div>
+          )}
+
+          {form.id && (
+            <div style={{marginTop:16, padding:'14px', background:'#fbeae1', border:'1px solid #e3b9a3'}}>
+              <div className="mono" style={{fontSize:10, letterSpacing:'.1em', color:'#7a3a18', marginBottom:10}}>REFUND</div>
+              {form.refund ? (
+                <div style={{fontSize:13, color:'#7a3a18'}}>
+                  Refunded <strong>${Number(form.refund.amount).toLocaleString('en-AU',{minimumFractionDigits:2})}</strong> via {form.refund.method === 'stripe' ? 'Stripe (original payment)' : form.refund.method === 'cash' ? 'cash' : 'store credit'} on {new Date(form.refund.date).toLocaleDateString('en-AU',{day:'2-digit',month:'short',year:'numeric'})}.
+                </div>
+              ) : (
+                <>
+                  <div style={{fontSize:12, color:'var(--ink-2)', marginBottom:10}}>Ask the customer whether they want their money back or store credit, then choose below. The order is marked refunded. {isWebsiteOrderClient(form) ? 'This was a website order, so the customer is emailed automatically.' : 'No email is sent, so let the customer know yourself.'}</div>
+                  {maxRefund > 0 && (
+                    <button className="btn btn-ghost btn-sm" style={{fontSize:11, marginBottom:8}}
+                      onClick={() => setRefundEntry(v => ({...v, amount: maxRefund.toFixed(2)}))}>
+                      Refund in full (${maxRefund.toLocaleString('en-AU',{minimumFractionDigits:2})})
+                    </button>
+                  )}
+                  <div className="inline-form-row refund-row">
+                    <label className="field" style={{margin:0}}><span className="label">Method</span>
+                      <select className="select" value={refundEntry.method} onChange={e=>setRefundEntry(v=>({...v,method:e.target.value}))}>
+                        <option value="stripe">Money back (Stripe)</option>
+                        <option value="cash">Cash</option>
+                        <option value="store-credit">Store credit</option>
+                      </select>
+                    </label>
+                    <label className="field" style={{margin:0}}><span className="label">Amount</span><input className="input" type="number" min="0" max={maxRefund.toFixed(2)} step="0.01" placeholder={Number(form.total||0).toFixed(2)} value={refundEntry.amount} onChange={e=>setRefundEntry(v=>({...v,amount:nonNegInput(e.target.value)}))}/></label>
+                    <button className="btn btn-sm" style={{background:'#7a3a18', color:'#fff', border:'none', marginBottom:1}} onClick={doRefund} disabled={refundBusy}>{refundBusy ? 'Processing…' : 'Issue Refund'}</button>
+                  </div>
+                  {refundEntry.method === 'store-credit' && <div style={{fontSize:11, color:'var(--ink-3)', marginTop:6}}>Store credit requires the customer to have an account with email {form.email || '(none set)'}.</div>}
+                  {refundError && <div style={{fontSize:12, color:'#b91c1c', marginTop:8}}>{refundError}</div>}
+                </>
+              )}
+            </div>
+          )}
+
+          <div style={{borderTop:'1px solid var(--line)', margin:'16px 0 16px'}}/>
+          <div className="mono" style={{fontSize:10, letterSpacing:'.1em', color:'var(--ink-2)', marginBottom:10}}>ORDER UPDATES (VISIBLE TO CUSTOMER)</div>
+          {(form.updates || []).length === 0 && <div className="mono" style={{fontSize:11, color:'var(--ink-3)', marginBottom:12}}>No updates posted.</div>}
+          {(form.updates || []).map((u, i) => (
+            <div key={i} style={{display:'flex', alignItems:'flex-start', gap:10, padding:'8px 12px', background:'var(--bg-elev)', border:'1px solid var(--line)', marginBottom:6}}>
+              <div style={{flex:1}}>
+                <span className="tag tag-outline" style={{fontSize:10, marginRight:8}}>{u.type}</span>
+                <span style={{fontSize:13}}>{u.text}</span>
+              </div>
+              <span className="mono" style={{fontSize:10, color:'var(--ink-3)', whiteSpace:'nowrap'}}>{u.date}</span>
+              <button className="icon-btn" style={{width:22, height:22, fontSize:14, color:'var(--ink-3)'}} onClick={() => removeUpdate(i)}>×</button>
+            </div>
+          ))}
+          <div className="inline-form-row update-row" style={{marginTop:8}}>
+            <label className="field" style={{margin:0}}><span className="label">Type</span>
+              <select className="select" value={updateEntry.type} onChange={e=>setUpdateEntry(v=>({...v,type:e.target.value}))}>
+                {['note','parts_arrived','parts_ordered','build_started','ready_for_pickup','dispatched'].map(t => <option key={t} value={t}>{t.replace(/_/g,' ')}</option>)}
+              </select>
+            </label>
+            <label className="field" style={{margin:0}}><span className="label">Message</span><input className="input" placeholder="e.g. RAM and SSD have arrived, waiting on GPU" value={updateEntry.text} onChange={e=>setUpdateEntry(v=>({...v,text:e.target.value}))} onKeyDown={e=>e.key==='Enter'&&addUpdate()}/></label>
+            <button className="btn btn-sm" style={{marginBottom:1}} onClick={addUpdate}>Post</button>
+          </div>
         </div>
-      ))}
-      <div style={{display:'grid', gridTemplateColumns:'130px 1fr auto', gap:8, alignItems:'end', marginTop:8}}>
-        <label className="field" style={{margin:0}}><span className="label">Type</span>
-          <select className="select" value={updateEntry.type} onChange={e=>setUpdateEntry(v=>({...v,type:e.target.value}))}>
-            {['note','parts_arrived','parts_ordered','build_started','ready_for_pickup','dispatched'].map(t => <option key={t} value={t}>{t.replace(/_/g,' ')}</option>)}
-          </select>
-        </label>
-        <label className="field" style={{margin:0}}><span className="label">Message</span><input className="input" placeholder="e.g. RAM and SSD have arrived, waiting on GPU" value={updateEntry.text} onChange={e=>setUpdateEntry(v=>({...v,text:e.target.value}))} onKeyDown={e=>e.key==='Enter'&&addUpdate()}/></label>
-        <button className="btn btn-sm" style={{marginBottom:1}} onClick={addUpdate}>Post</button>
       </div>
     </OrderPage>
   );
