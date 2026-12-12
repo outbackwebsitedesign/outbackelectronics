@@ -1608,7 +1608,7 @@ function ExpenseRow({ e, isEditing, expenseForm, setExpenseForm, setExpenseEdit,
 // ============================================================
 // OrderDrawer, edit panel for a single order
 // ============================================================
-function OrderDrawer({ edit, expenses, customers, services = [], onClose, onRowUpdate, onSave, onExpensesChange, onCustomerCreated, onDelete, sessionInfo = {}, siteUrl }) {
+function OrderDrawer({ edit, expenses, expensesLoaded = false, customers, services = [], onClose, onRowUpdate, onSave, onExpensesChange, onCustomerCreated, onDelete, sessionInfo = {}, siteUrl }) {
   const [form, setForm] = useState({ ...edit, id: edit.id || edit.suggestedId || '' });
   const findCustomerMatch = (c) => {
     const email = (c.email || '').toLowerCase().trim();
@@ -1963,11 +1963,13 @@ function OrderDrawer({ edit, expenses, customers, services = [], onClose, onRowU
 
   // Self-heal orders whose part lines don't match their linked expenses (saved
   // before parts were itemised, or edited elsewhere): bring them into sync once
-  // on open rather than leaving them stale forever.
+  // on open rather than leaving them stale forever. Only once the expenses
+  // have actually loaded: syncing against the empty list a page starts with
+  // would strip every part line from the order and save it that way.
   React.useEffect(() => {
-    if (!edit.id) return;
+    if (!edit.id || !expensesLoaded) return;
     if (partLinesDiffer(form.lineItems, linkedExpenses)) recalcTotal(expenses);
-  }, [form.id]);
+  }, [form.id, expensesLoaded]);
   const returnedCost = linkedExpenses.reduce((s, e) => s + (e.partStatus === 'returned' ? expTotal(e) : 0), 0);
   const amountPaid = orderAmountPaid(form);
   const profitRevenue = amountPaid > 0 ? amountPaid : (Number(form.total) || 0);
@@ -2646,6 +2648,7 @@ function AdminOrders({ search, sessionInfo, siteUrl }) {
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [expenses, setExpenses] = useState([]);
+  const [expensesLoaded, setExpensesLoaded] = useState(false);
   const [customers, setCustomers] = useState([]);
   const [services, setServices] = useState([]);
   const [edit, setEdit] = useState(null);
@@ -2656,7 +2659,7 @@ function AdminOrders({ search, sessionInfo, siteUrl }) {
     fetch('/api/admin/orders', { credentials:'include' })
       .then(r => r.ok ? r.json() : Promise.reject()).then(d => setRows(d.items || [])).catch(() => setRows([])).finally(() => setLoading(false));
     fetch('/api/admin/expenses', { credentials:'include' })
-      .then(r => r.ok ? r.json() : Promise.reject()).then(d => setExpenses(d.items || [])).catch(() => {});
+      .then(r => r.ok ? r.json() : Promise.reject()).then(d => { setExpenses(d.items || []); setExpensesLoaded(true); }).catch(() => {});
     fetch('/api/admin/customers', { credentials:'include' })
       .then(r => r.ok ? r.json() : Promise.reject()).then(d => setCustomers(d.items || [])).catch(() => {});
     fetch('/api/admin/catalog', { credentials:'include' })
@@ -2734,6 +2737,7 @@ function AdminOrders({ search, sessionInfo, siteUrl }) {
       <OrderDrawer
         edit={edit}
         expenses={expenses}
+        expensesLoaded={expensesLoaded}
         customers={customers}
         services={services}
         sessionInfo={sessionInfo}
@@ -2811,7 +2815,7 @@ const DEFAULT_REPAIR_COLS = [
   { id:'done',       label:'Done',       cards:[] },
 ];
 
-function RepairJobDrawer({ card, columns = [], colId, onMove, expenses, customers, staff, onSave, onDelete, onExpensesChange, onCustomerCreated, onClose }) {
+function RepairJobDrawer({ card, columns = [], colId, onMove, expenses, expensesLoaded = false, customers, staff, onSave, onDelete, onExpensesChange, onCustomerCreated, onClose }) {
   const [form, setForm] = useState(() => ({
     t:           card.t || '',
     who:         card.who || '',
@@ -2867,9 +2871,11 @@ function RepairJobDrawer({ card, columns = [], colId, onMove, expenses, customer
     setForm(f => ({ ...f, lineItems: withPartLines(f.lineItems, linked) }));
   };
 
+  // Sync part lines only once the expenses have loaded (see OrderDrawer).
   React.useEffect(() => {
+    if (!expensesLoaded) return;
     if (partLinesDiffer(form.lineItems, linkedExpenses)) recalcTotal(expenses);
-  }, [card.id]);
+  }, [card.id, expensesLoaded]);
 
   const lineTotal = Math.round((form.lineItems || []).reduce((s, li) => s + liTotal(li), 0) * 100) / 100;
   const amountPaid = orderAmountPaid(form);
@@ -3114,6 +3120,7 @@ function RepairJobDrawer({ card, columns = [], colId, onMove, expenses, customer
 function AdminRepairs() {
   const [cols, setCols] = useState(DEFAULT_REPAIR_COLS);
   const [expenses, setExpenses] = useState([]);
+  const [expensesLoaded, setExpensesLoaded] = useState(false);
   const [customers, setCustomers] = useState([]);
   const [staff, setStaff] = useState([]);
   const [editCard, setEditCard] = useState(null);
@@ -3138,7 +3145,7 @@ function AdminRepairs() {
       .then(d => { if ((d.columns||[]).length) setCols(d.columns); else setCols(DEFAULT_REPAIR_COLS); })
       .catch(() => setCols(DEFAULT_REPAIR_COLS));
     fetch('/api/admin/expenses', { credentials:'include' })
-      .then(r => r.ok ? r.json() : Promise.reject()).then(d => setExpenses(d.items||[])).catch(()=>{});
+      .then(r => r.ok ? r.json() : Promise.reject()).then(d => { setExpenses(d.items||[]); setExpensesLoaded(true); }).catch(()=>{});
     fetch('/api/admin/customers', { credentials:'include' })
       .then(r => r.ok ? r.json() : Promise.reject()).then(d => setCustomers(d.items||[])).catch(()=>{});
     fetch('/api/admin/staff', { credentials:'include' })
@@ -3208,6 +3215,7 @@ function AdminRepairs() {
         colId={editCard.colId}
         onMove={moveCard}
         expenses={expenses}
+        expensesLoaded={expensesLoaded}
         customers={customers}
         staff={staff}
         onSave={saveCard}
