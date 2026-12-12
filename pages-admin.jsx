@@ -1883,17 +1883,27 @@ function OrderDrawer({ edit, expenses, customers, services = [], onClose, onRowU
               </button>
               <button className="btn btn-ghost btn-sm"
                 disabled={trackingEmailStatus === 'sending' || !form.email}
-                title={!form.email ? 'Order has no customer email' : 'Send order tracking email to customer'}
+                title={!form.email ? 'Order has no customer email' : form.invoiceSentAt ? `Last sent ${new Date(form.invoiceSentAt).toLocaleString('en-AU', { day:'numeric', month:'short', hour:'numeric', minute:'2-digit' })} to ${form.invoiceSentTo || form.email}` : 'Email the invoice PDF to the customer'}
                 onClick={async () => {
+                  if (dirty) { adminToast('Save the order first, so the customer gets the latest invoice.'); return; }
+                  const again = form.invoiceSentAt ? ` It was last sent ${new Date(form.invoiceSentAt).toLocaleString('en-AU', { day:'numeric', month:'short', hour:'numeric', minute:'2-digit' })}.` : '';
+                  if (!(await adminConfirm(`Email invoice ${form.id} (PDF attached) to ${form.email}?${again}`, { title: 'Send invoice', confirmLabel: 'Send invoice' }))) return;
                   setTrackingEmailStatus('sending');
-                  try {
-                    const r = await fetch('/api/admin/orders/send-tracking-email', { method:'POST', headers:postHeaders(), credentials:'include', body: JSON.stringify({ id: form.id }) });
-                    setTrackingEmailStatus(r.ok ? 'sent' : 'error');
-                  } catch { setTrackingEmailStatus('error'); }
+                  const r = await fetch('/api/admin/orders/send-invoice', { method:'POST', headers:postHeaders(), credentials:'include', body: JSON.stringify({ id: form.id }) }).catch(() => null);
+                  const d = r ? await r.json().catch(() => ({})) : {};
+                  if (r && r.ok && d.order) {
+                    setTrackingEmailStatus('sent');
+                    const updated = { ...form, invoiceSentAt: d.order.invoiceSentAt, invoiceSentBy: d.order.invoiceSentBy, invoiceSentTo: d.order.invoiceSentTo };
+                    setForm(updated); savedSnapRef.current = JSON.stringify(updated); onRowUpdate(updated);
+                    adminToast(`Invoice sent to ${form.email}.`, 'success');
+                  } else {
+                    setTrackingEmailStatus('error');
+                    adminToast(d.message || 'The invoice could not be sent.');
+                  }
                   setTimeout(() => setTrackingEmailStatus(null), 4000);
                 }}>
                 <Icon name="mail" size={14}/>
-                {trackingEmailStatus === 'sending' ? 'Sending…' : trackingEmailStatus === 'sent' ? 'Email sent' : trackingEmailStatus === 'error' ? 'Failed' : 'Send tracking email'}
+                {trackingEmailStatus === 'sending' ? 'Sending…' : trackingEmailStatus === 'sent' ? 'Invoice sent' : trackingEmailStatus === 'error' ? 'Failed' : form.invoiceSentAt ? 'Send invoice again' : 'Send invoice'}
               </button>
               {canDeleteOrder && (
                 <button className="btn btn-ghost btn-sm" disabled={revertBusy} onClick={revertToQuote} title="The work hasn't happened yet, move this back to a quote instead of it being a real order.">

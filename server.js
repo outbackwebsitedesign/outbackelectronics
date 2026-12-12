@@ -712,6 +712,11 @@ function invoiceDueFrom(orderDate, days = INVOICE_TERMS_DAYS) {
   d.setDate(d.getDate() + days);
   return ymd(d);
 }
+// Whether a customer placed this order through the website (checkout, or
+// accepting a quote online). Only website orders get the automatic shipped,
+// delivered and refunded emails, which link to the portal and tracking pages.
+// Orders staff enter themselves are only emailed when staff press Send invoice.
+function isWebsiteOrder(o) { return !!(o && (o.stripeSessionId || o.source === 'website')); }
 function isYmd(v) { return /^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) && !isNaN(new Date(v)); }
 
 // Builds a schedule of {dueDate, amount} entries covering `total`, stepping by
@@ -3364,7 +3369,10 @@ async function sendEmail({ to, subject, html, replyTo, attachments }) {
   const smtp = getSmtpConfig();
   const name = shopName().replace(/["<>\r\n]/g, '');
   const fromAddress = name ? `"${name}" <${smtp.user}>` : smtp.user;
-  const text = html.replace(/<[^>]+>/g, '').replace(/\n{3,}/g, '\n\n').trim();
+  // Plain-text copy: drop the stylesheet, keep labels and values readable.
+  const text = html.replace(/<style[\s\S]*?<\/style>/gi, '').replace(/<\/dt>/gi, ': ').replace(/<\/(p|dd|div|tr|h\d)>|<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '')
+    .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'")
+    .split('\n').map(l => l.trim()).filter((l, i, arr) => l || (arr[i - 1] || '').trim()).join('\n').replace(/\n{3,}/g, '\n\n').trim();
   const msg = { from: fromAddress, to, subject, html, text };
   if (replyTo) msg.replyTo = replyTo;
   if (attachments && attachments.length) msg.attachments = attachments;
@@ -3826,6 +3834,36 @@ function emailPortalWelcome({ username, displayName }) {
   };
 }
 
+// The invoice email, sent only when staff press Send invoice on an order. The
+// invoice PDF is attached; the only link is to the Terms & Conditions.
+function emailInvoice(order, shop) {
+  const name = order.cust ? String(order.cust).split(' ')[0] : '';
+  const money = n => `$${(Number(n) || 0).toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const paid = (order.payments || []).reduce((t, p) => t + (Number(p.amount) || 0), 0);
+  const balance = Math.round(((Number(order.total) || 0) - paid) * 100) / 100;
+  const due = isYmd(order.invoiceDueDate) ? new Date(order.invoiceDueDate + 'T00:00:00').toLocaleDateString('en-AU', { day: 'numeric', month: 'long', year: 'numeric' }) : '';
+  const site = String(shop.siteUrl || '').trim().replace(/\/+$/, '');
+  const bank = [shop.bankAccountName && `<dt>ACCOUNT NAME</dt><dd>${escHtml(shop.bankAccountName)}</dd>`, shop.bankBsb && `<dt>BSB</dt><dd>${escHtml(shop.bankBsb)}</dd>`, shop.bankAccountNumber && `<dt>ACCOUNT NUMBER</dt><dd>${escHtml(shop.bankAccountNumber)}</dd>`].filter(Boolean).join('');
+  return {
+    subject: `Invoice ${order.id}${shopName() ? ` from ${shopName()}` : ''}`,
+    html: emailHtml(`Invoice ${escHtml(order.id)}`, `
+      <p>Hi${name ? ` ${escHtml(name)}` : ''},</p>
+      <p>Please find your invoice attached.</p>
+      <div class="detail">
+        <dt>INVOICE</dt><dd>${escHtml(order.id)}</dd>
+        ${order.date ? `<dt>DATE</dt><dd>${escHtml(order.date)}</dd>` : ''}
+        <dt>TOTAL</dt><dd>${money(order.total)}</dd>
+        ${paid > 0 ? `<dt>PAID</dt><dd>${money(paid)}</dd>` : ''}
+        <dt>BALANCE DUE</dt><dd><strong>${balance > 0 ? money(balance) : 'Nil, paid in full'}</strong></dd>
+        ${balance > 0 && due ? `<dt>DUE BY</dt><dd><strong>${escHtml(due)}</strong></dd>` : ''}
+      </div>
+      ${balance > 0 && bank ? `<p><strong>Payment by bank transfer</strong></p><div class="detail">${bank}<dt>REFERENCE</dt><dd>${escHtml(order.id)}</dd></div>` : ''}
+      <p>If you have any questions about this invoice, simply reply to this email.</p>
+      ${site ? `<p style="font-size:12px;color:#8b7e69">Payment terms and conditions: <a href="${escHtml(site)}/policies/terms-and-conditions">Terms &amp; Conditions</a></p>` : ''}
+    `),
+  };
+}
+
 function emailOrderTracking({ customerName, orderId, trackingToken }) {
   const name = customerName ? customerName.split(' ')[0] : '';
   const link = `${getPortalUrl()}/?order_token=${encodeURIComponent(trackingToken)}`;
@@ -4271,7 +4309,7 @@ async function pollShippedOrders() {
     if (isDeliveredStatus(tracking.status)) {
       orders[idx].fulfilment = 'fulfilled';
       changed = true;
-      if (order.email) {
+      if (order.email && isWebsiteOrder(order)) {
         const tmpl = emailOrderDelivered({ orderId: order.id, customerName: order.cust, trackingNumber: order.trackingNumber });
         sendEmail({ to: order.email, ...tmpl }).catch(() => {});
       }
@@ -4455,6 +4493,7 @@ function orderFromQuote(quote, { paymentPlan } = {}) {
     payments: [],
     sourceQuoteId: quote.id,
     quoteRef: quote.quoteRef || '',
+    source: 'website', // accepted online by the customer
     // A payment plan has its own instalment dates instead of one due date.
     ...(paymentPlan && total >= paymentPlanMinTotal ? {} : { invoiceDueDate: invoiceDueFrom(new Date()) }),
     ...(paymentPlan && total >= paymentPlanMinTotal ? { paymentPlan: {
@@ -7759,6 +7798,7 @@ const mainServer = http.createServer(async (req, res) => {
           total: orderGross,
           date: new Date().toLocaleDateString('en-AU', { day:'2-digit', month:'short', year:'numeric' }),
           invoiceDueDate: invoiceDueFrom(new Date(), 0), // paid at purchase
+          source: 'website',
           fulfilment: 'pending',
           payments: [{ amount: gcDiscount, method: 'Gift Card', note: gcCodeNorm, date: new Date().toLocaleDateString('en-AU', { day:'2-digit', month:'short', year:'numeric' }) }],
         };
@@ -9907,7 +9947,7 @@ const adminServer = http.createServer(async (req, res) => {
       if (pts > 0) grantRewardPoints(body.email, pts, 'order', `Order ${body.id}`, `order-${body.id}`);
     }
     const justShipped = body.fulfilment === 'shipped' && existing && existing.fulfilment !== 'shipped';
-    if (justShipped && body.trackingNumber && body.email) {
+    if (justShipped && body.trackingNumber && body.email && isWebsiteOrder({ ...existing, ...bodyToStore })) {
       const tmpl = emailOrderShipped({ orderId: body.id, warrantyToken: body.warrantyToken, customerName: body.cust, trackingNumber: body.trackingNumber });
       sendEmail({ to: body.email, ...tmpl });
     }
@@ -9983,7 +10023,7 @@ const adminServer = http.createServer(async (req, res) => {
     if (order.email) {
       const refundEmailMethod = method === 'stripe' ? 'your original payment method' : method === 'cash' ? 'cash' : 'store credit';
       const tmpl = emailOrderRefunded({ orderId: id, customerName: order.cust, amount: requested, method: refundEmailMethod });
-      sendEmail({ to: order.email, ...tmpl }).catch(() => {});
+      if (isWebsiteOrder(order)) sendEmail({ to: order.email, ...tmpl }).catch(() => {});
     }
     return json(res, 200, { ok: true, order });
   }
@@ -10134,8 +10174,11 @@ const adminServer = http.createServer(async (req, res) => {
     if (isDeliveredStatus(tracking.status)) {
       update.fulfilment = 'fulfilled';
       if (order.email && order.fulfilment !== 'fulfilled') {
-        const tmpl = emailOrderDelivered({ orderId: order.id, customerName: order.cust, trackingNumber: order.trackingNumber });
-        sendEmail({ to: order.email, ...tmpl }).catch(() => {});
+        // Delivery email only for website orders; points are granted either way.
+        if (isWebsiteOrder(order)) {
+          const tmpl = emailOrderDelivered({ orderId: order.id, customerName: order.cust, trackingNumber: order.trackingNumber });
+          sendEmail({ to: order.email, ...tmpl }).catch(() => {});
+        }
         const pts = Math.floor(Number(order.total) || 0);
         if (pts > 0) grantRewardPoints(order.email, pts, 'order', `Order ${order.id}`, `order-${order.id}`);
       }
@@ -10153,6 +10196,25 @@ const adminServer = http.createServer(async (req, res) => {
     return json(res, 200, { ok: true });
   }
 
+  // Emails the invoice PDF to the customer. Only ever sent from the Send
+  // invoice button; it is the one order email for orders staff enter.
+  if (req.method === 'POST' && url.pathname === '/api/admin/orders/send-invoice') {
+    const session = requireRole(req, res, 'staff'); if (!session) return;
+    let body; try { body = await readJson(req); } catch { return json(res, 400, { error: 'invalid_json' }); }
+    const orders = readOrders();
+    const idx = orders.findIndex(o => o.id === body.id);
+    if (idx < 0) return json(res, 404, { error: 'not_found', message: 'Save the order first.' });
+    const order = orders[idx];
+    if (!order.email) return json(res, 422, { error: 'no_email', message: 'This order has no customer email address.' });
+    const { shop } = readSettings();
+    const pdf = await buildInvoicePdf(order, shop);
+    const sent = await sendEmail({ to: order.email, ...emailInvoice(order, shop), attachments: [{ filename: `invoice-${order.id}.pdf`, content: pdf, contentType: 'application/pdf' }] });
+    if (!sent) return json(res, 502, { error: 'send_failed', message: 'The email could not be sent. Check the email settings in Settings, Integrations.' });
+    orders[idx] = { ...order, invoiceSentAt: new Date().toISOString(), invoiceSentBy: session.username, invoiceSentTo: order.email };
+    writeOrders(orders);
+    auditAdminAction({ req, session, action: 'order.send-invoice', result: { status: 'ok', changed: { id: order.id, to: order.email } } });
+    return json(res, 200, { ok: true, order: orders[idx] });
+  }
   if (req.method === 'POST' && url.pathname === '/api/admin/orders/send-tracking-email') {
     const session = requireRole(req, res, 'manager'); if (!session) return;
     let body; try { body = await readJson(req); } catch { return json(res, 400, { error: 'invalid_json' }); }
