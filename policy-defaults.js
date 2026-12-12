@@ -448,7 +448,19 @@ We accept payment by credit or debit card and any other payment method made avai
 
 We reserve the right to refuse any order, correct pricing errors, or cancel orders placed by dealers or resellers. If we cancel an order for which payment has been received, we will issue a full refund via your original payment method.
 
-**Invoiced Work and Payment Terms.** Where we perform work that is not paid for through our checkout at the time of order (for example repair work, custom work, or on-site service), we will issue an invoice. Unless a different period is stated on the invoice or agreed with you in writing, payment is due within **14 days of the invoice date**. Where we have agreed a deposit, a part payment, or an instalment arrangement, the balance is due on the date agreed in writing, and any payment you make is applied first to the oldest amount owing on your account.
+**Payment Terms.** Unless we have agreed otherwise with you in writing before the purchase or work, payment is due as follows:
+
+- **Retail purchases:** at the time of purchase.
+- **Repairs:** in full before the repaired item is released to you.
+- **Special-order parts:** the cost of the parts, upfront, before we order them.
+- **Custom computer builds:** an upfront deposit covering the cost of the hardware, before we order it, with the balance due before the finished build is released to you.
+- **General invoices** (for example custom work or on-site service): within **7 calendar days** of the invoice date, unless a different period is stated on the invoice.
+
+**Extended Payment Terms.** Longer payment terms are available only by prior arrangement and are subject to our approval. They must be agreed in writing before the purchase or work begins. If you are facing genuine financial difficulty, please talk to us: we are willing to discuss an individual payment arrangement (see our Payment Plans policy), but it must be agreed in advance.
+
+**Deposits and Part Payments.** Where we have agreed a deposit, a part payment, or an instalment arrangement, the balance is due on the date agreed in writing, and any payment you make is applied first to the oldest amount owing on your account.
+
+**Existing Invoices and Arrangements.** These payment terms apply to new transactions from 12 December 2026. Invoices issued, and payment arrangements agreed, before that date are unchanged and keep the terms that applied when they were issued or agreed.
 
 **Overdue Amounts.** Where an invoiced amount remains unpaid after its due date, we may: (a) charge interest at **1.5% per month** (or part of a month) on the overdue balance, calculated from the due date until payment is received in full; (b) suspend further work for you, including work already in progress, until the account is clear; and (c) withhold any item of yours in our possession until all amounts owing in respect of that item are paid, in accordance with our Repair Intake Terms. We will give you written notice before we begin charging interest, and we may reduce or waive it at our discretion. **This clause does not apply to instalments falling due under an agreed Payment Plan**, which are interest-free and are governed by our Payment Plans policy, including its provisions on default and the costs of recovery.
 
@@ -1041,7 +1053,17 @@ The Australian Consumer Law ('ACL') consumer guarantees apply to goods and servi
 
 ### 3. Trade Accounts and Credit
 
-Trade accounts may be approved at our discretion. Where a credit account is approved, payment terms (e.g. 14 or 30 days from invoice) will be confirmed in writing at account setup. Invoices not paid by the due date may attract interest at 1.5% per month (or part thereof) on the overdue balance, and we may suspend supply on the account until overdue amounts are paid. We reserve the right to require security, a deposit, or payment in advance for any order, and to vary, suspend, or withdraw credit terms at any time on reasonable notice.
+**Payment Terms.** Unless we have agreed otherwise with you in writing before the purchase or work, payment is due as follows:
+
+- **Retail purchases:** at the time of purchase.
+- **Repairs:** in full before the repaired item is released to you.
+- **Special-order parts:** the cost of the parts, upfront, before we order them.
+- **Custom computer builds:** an upfront deposit covering the cost of the hardware, before we order it, with the balance due before the finished build is released to you.
+- **General invoices** (for example custom work or on-site service): within **7 calendar days** of the invoice date, unless a different period is stated on the invoice.
+
+**Existing Invoices and Arrangements.** These payment terms apply to new transactions from 12 December 2026. Invoices issued, and payment arrangements agreed, before that date are unchanged and keep the terms that applied when they were issued or agreed.
+
+**Extended Payment Terms and Credit Accounts.** Extended payment terms, including trade credit accounts, are available only by prior arrangement and at our discretion. Where they are approved, the terms will be confirmed in writing at account setup. Invoices not paid by the due date may attract interest at 1.5% per month (or part thereof) on the overdue balance, and we may suspend supply on the account until overdue amounts are paid. We reserve the right to require security, a deposit, or payment in advance for any order, and to vary, suspend, or withdraw credit terms at any time on reasonable notice.
 
 Title in goods does not pass to you until payment in full has been received by us in cleared funds. Until title passes, you must store the goods separately, keep them identifiable as our property, and not encumber or sell them other than in the ordinary course of resupply.
 
@@ -1663,6 +1685,10 @@ On submitting a Device for Repair Services, you warrant to us that:
 
 **Variation of Quotation.** We reserve the right to vary a quotation where additional faults are discovered during repair that were not apparent at the time of assessment. We will notify you and obtain your approval before proceeding with any work beyond the approved scope.
 
+**Special-Order Parts.** Where a repair needs a part we do not hold in stock, we will tell you, and the cost of that part is payable upfront, before we order it. A special-order part that has been ordered for your repair may not be returnable, so that payment may not be refundable if you later cancel the repair, except as required by the Australian Consumer Law.
+
+**Payment Before Release.** Repair charges must be paid in full before the Device is released to you, unless extended payment terms were approved by us in writing before the repair began. Repair work quoted before 12 December 2026, or covered by a payment arrangement agreed before that date, keeps the payment terms agreed at the time.
+
 ### 5. Customer Data and Software
 
 **Backup Is Your Responsibility.** You are solely responsible for backing up all data, software, licences, settings, and personal information stored on the Device before submitting it for Repair Services.
@@ -1852,14 +1878,14 @@ const POLICY_DEFAULTS = [
   { audience: 'all', slug: 'cookie-policy', title: 'Cookie Policy', updatedAt: '2026-06-06T00:00:00.000Z', body: BODY_COOKIE },
   { audience: 'all', slug: 'acceptable-use', title: 'Acceptable Use Policy', updatedAt: '2026-06-06T00:00:00.000Z', body: BODY_ACCEPTABLE_USE },
   { audience: 'all', slug: 'disclaimer', title: 'Disclaimer', updatedAt: '2026-06-06T00:00:00.000Z', body: BODY_DISCLAIMER },
-  { audience: 'all', slug: 'repair-intake-terms', title: 'Repair Intake Terms', updatedAt: '2026-08-20T00:00:00.000Z', body: BODY_REPAIR_INTAKE },
+  { audience: 'all', slug: 'repair-intake-terms', title: 'Repair Intake Terms', updatedAt: '2026-12-12T00:00:00.000Z', body: BODY_REPAIR_INTAKE },
   { audience: 'all', slug: 'gift-cards-store-credit-rewards', title: 'Gift Cards, Store Credit & Rewards Terms', updatedAt: '2026-06-19T00:00:00.000Z', body: BODY_GIFT_CARDS },
   { audience: 'all', slug: 'sale-of-goods-to-us', title: 'Sale of Goods to Us', updatedAt: '2026-06-19T00:00:00.000Z', body: BODY_SALE_OF_GOODS },
   { audience: 'all', slug: 'payment-plans', title: 'Payment Plans', updatedAt: '2026-08-21T00:00:00.000Z', body: BODY_PAYMENT_PLANS },
   { audience: 'all', slug: 'refusal-of-service', title: 'Refusal of Service Policy', updatedAt: '2026-08-24T00:00:00.000Z', body: BODY_REFUSAL_OF_SERVICE },
 
   // private
-  { audience: 'private', slug: 'terms-and-conditions', title: 'Terms & Conditions', updatedAt: '2026-08-21T00:00:00.000Z', body: BODY_TERMS_PRIVATE },
+  { audience: 'private', slug: 'terms-and-conditions', title: 'Terms & Conditions', updatedAt: '2026-12-12T00:00:00.000Z', body: BODY_TERMS_PRIVATE },
   { audience: 'private', slug: 'privacy-policy', title: 'Privacy Policy', updatedAt: '2026-08-21T00:00:00.000Z', body: BODY_PRIVACY },
   { audience: 'private', slug: 'shipping-and-delivery', title: 'Shipping & Delivery', updatedAt: '2026-08-18T00:00:00.000Z', body: BODY_SHIPPING },
   { audience: 'private', slug: 'cookie-policy', title: 'Cookie Policy', updatedAt: '2026-06-06T00:00:00.000Z', body: BODY_COOKIE },
@@ -1867,13 +1893,13 @@ const POLICY_DEFAULTS = [
   { audience: 'private', slug: 'custom-work', title: 'Custom Work & Reverse Engineering', updatedAt: '2026-06-19T00:00:00.000Z', body: BODY_CUSTOM_WORK },
   { audience: 'private', slug: 'disclaimer', title: 'Disclaimer', updatedAt: '2026-06-06T00:00:00.000Z', body: BODY_DISCLAIMER },
   { audience: 'private', slug: 'acceptable-use', title: 'Acceptable Use Policy', updatedAt: '2026-06-06T00:00:00.000Z', body: BODY_ACCEPTABLE_USE },
-  { audience: 'private', slug: 'repair-intake-terms', title: 'Repair Intake Terms', updatedAt: '2026-08-20T00:00:00.000Z', body: BODY_REPAIR_INTAKE },
+  { audience: 'private', slug: 'repair-intake-terms', title: 'Repair Intake Terms', updatedAt: '2026-12-12T00:00:00.000Z', body: BODY_REPAIR_INTAKE },
   { audience: 'private', slug: 'gift-cards-store-credit-rewards', title: 'Gift Cards, Store Credit & Rewards Terms', updatedAt: '2026-06-19T00:00:00.000Z', body: BODY_GIFT_CARDS },
   { audience: 'private', slug: 'sale-of-goods-to-us', title: 'Sale of Goods to Us', updatedAt: '2026-06-19T00:00:00.000Z', body: BODY_SALE_OF_GOODS },
   { audience: 'private', slug: 'payment-plans', title: 'Payment Plans', updatedAt: '2026-08-21T00:00:00.000Z', body: BODY_PAYMENT_PLANS },
 
   // commercial
-  { audience: 'commercial', slug: 'terms-and-conditions', title: 'Terms & Conditions', updatedAt: '2026-08-21T00:00:00.000Z', body: BODY_TERMS_COMMERCIAL },
+  { audience: 'commercial', slug: 'terms-and-conditions', title: 'Terms & Conditions', updatedAt: '2026-12-12T00:00:00.000Z', body: BODY_TERMS_COMMERCIAL },
   { audience: 'commercial', slug: 'return-policy', title: 'Return Policy', updatedAt: '2026-06-06T00:00:00.000Z', body: BODY_RETURN_COMMERCIAL },
   { audience: 'commercial', slug: 'custom-work', title: 'Custom Work & Reverse Engineering', updatedAt: '2026-06-19T00:00:00.000Z', body: BODY_CUSTOM_WORK },
   { audience: 'commercial', slug: 'privacy-policy', title: 'Privacy Policy', updatedAt: '2026-08-21T00:00:00.000Z', body: BODY_PRIVACY },
@@ -1881,13 +1907,13 @@ const POLICY_DEFAULTS = [
   { audience: 'commercial', slug: 'cookie-policy', title: 'Cookie Policy', updatedAt: '2026-06-06T00:00:00.000Z', body: BODY_COOKIE },
   { audience: 'commercial', slug: 'disclaimer', title: 'Disclaimer', updatedAt: '2026-06-06T00:00:00.000Z', body: BODY_DISCLAIMER },
   { audience: 'commercial', slug: 'acceptable-use', title: 'Acceptable Use Policy', updatedAt: '2026-06-06T00:00:00.000Z', body: BODY_ACCEPTABLE_USE },
-  { audience: 'commercial', slug: 'repair-intake-terms', title: 'Repair Intake Terms', updatedAt: '2026-08-20T00:00:00.000Z', body: BODY_REPAIR_INTAKE },
+  { audience: 'commercial', slug: 'repair-intake-terms', title: 'Repair Intake Terms', updatedAt: '2026-12-12T00:00:00.000Z', body: BODY_REPAIR_INTAKE },
   { audience: 'commercial', slug: 'gift-cards-store-credit-rewards', title: 'Gift Cards, Store Credit & Rewards Terms', updatedAt: '2026-06-19T00:00:00.000Z', body: BODY_GIFT_CARDS },
   { audience: 'commercial', slug: 'sale-of-goods-to-us', title: 'Sale of Goods to Us', updatedAt: '2026-06-19T00:00:00.000Z', body: BODY_SALE_OF_GOODS },
   { audience: 'commercial', slug: 'payment-plans', title: 'Payment Plans', updatedAt: '2026-08-21T00:00:00.000Z', body: BODY_PAYMENT_PLANS },
 
   // seller
-  { audience: 'seller', slug: 'terms-and-conditions', title: 'OHD001 – Terms and Conditions for Sellers', updatedAt: '2026-06-06T00:00:00.000Z', body: BODY_SELLER_TERMS },
+  { audience: 'seller', slug: 'terms-and-conditions', title: 'OHD001 – Terms and Conditions for Sellers', updatedAt: '2026-12-12T00:00:00.000Z', body: BODY_SELLER_TERMS },
   { audience: 'seller', slug: 'quality-standards', title: 'OHD002 – Design Quality Standards', updatedAt: '2026-06-06T00:00:00.000Z', body: BODY_SELLER_QUALITY },
   { audience: 'seller', slug: 'fees-schedule', title: 'OHD003 – Fees Schedule', updatedAt: '2026-06-06T00:00:00.000Z', body: BODY_SELLER_FEES },
   { audience: 'seller', slug: 'listing-requirements', title: 'OHD004 – Listing Requirements', updatedAt: '2026-06-06T00:00:00.000Z', body: BODY_SELLER_LISTING },
