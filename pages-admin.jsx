@@ -1880,7 +1880,7 @@ function OrderDrawer({ edit, expenses, customers, services = [], onClose, onRowU
   const maxRefund = Math.max(0, Math.round((amountPaid - (form.refund ? Number(form.refund.amount) || 0 : 0)) * 100) / 100);
 
   return (
-    <OrderPage maxWidth={1640} onClose={onClose} dirty={dirty} backLabel="Back to Orders" title={edit.id ? `Order ${edit.id}` : 'New order'}
+    <OrderPage maxWidth="none" onClose={onClose} dirty={dirty} backLabel="Back to Orders" title={edit.id ? `Order ${edit.id}` : 'New order'}
       footer={<div className="row-flex" style={{gap:8, justifyContent:'space-between'}}>
         {edit.id
           ? <div className="row-flex" style={{gap:8}}>
@@ -1994,7 +1994,8 @@ function OrderDrawer({ edit, expenses, customers, services = [], onClose, onRowU
       </div>}
     >
       {/* Two columns on wide screens: the order itself on the left; fulfilment,
-          payments and updates on the right. One column on smaller screens. */}
+          totals, expenses, payments and updates on the right. One column on
+          smaller screens. */}
       <div className="order-layout">
         <div className="order-col">
           <label className="field"><span className="label">Order Number<ReqMark/></span><input className="input" aria-required="true" style={{fontFamily:'monospace', fontWeight:700}} value={form.id||''} onChange={e=>setForm({...form,id:e.target.value})} placeholder="e.g. OE-1001"/></label>
@@ -2150,69 +2151,6 @@ function OrderDrawer({ edit, expenses, customers, services = [], onClose, onRowU
 
           <label className="field"><span className="label">Items summary</span><input className="input" value={form.items||''} onChange={e=>setForm({...form,items:e.target.value})} placeholder="Shown in order lists"/></label>
 
-          <div style={{borderTop:'1px solid var(--line)', margin:'12px 0 16px'}}/>
-          <label className="field"><span className="label">Order Total (AUD){(form.lineItems||[]).length > 0 && <span style={{color:'var(--ink-3)', fontWeight:400}}> - set by line items{Number(form.discountAmount) > 0 ? ' less discount' : ''}</span>}</span>
-            <input className="input" type="number" min="0" step="0.01" disabled={(form.lineItems||[]).length > 0} value={form.total||''} onChange={e=>setForm({...form,total:Number(e.target.value)})}/>
-          </label>
-
-          <div style={{marginBottom:12}}>
-            <div style={{display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:8}}>
-              <div className="mono" style={{fontSize:10, color:'var(--ink-2)'}}>LINKED EXPENSES ({linkedExpenses.length})</div>
-              {expenseEdit !== 'new' && <button className="btn btn-ghost btn-sm" style={{fontSize:11}} onClick={() => { setExpenseEdit('new'); setExpenseForm(blankExpense(form.id)); }}>+ Add expense</button>}
-            </div>
-            {linkedExpenses.length === 0 && expenseEdit !== 'new' && <div className="mono" style={{fontSize:11, color:'var(--ink-3)', marginBottom:8}}>No expenses linked.</div>}
-            {linkedExpenses.map(e => (
-              <ExpenseRow key={e.id} e={e} isEditing={expenseEdit === e.id} expenseForm={expenseForm}
-                setExpenseForm={setExpenseForm} setExpenseEdit={setExpenseEdit} saveExpense={saveExpense} deleteExpense={deleteExpense} />
-            ))}
-            {expenseEdit === 'new' && (
-              <div style={{padding:'12px', background:'var(--paper)', border:'1px solid var(--ochre)', marginBottom:6}}>
-                <div className="grid-2" style={{gap:10, marginBottom:10}}>
-                  <label className="field" style={{margin:0}}><span className="label">Description</span><input className="input" value={expenseForm.description||''} onChange={e=>setExpenseForm(f=>({...f,description:e.target.value}))} autoFocus/></label>
-                  <label className="field" style={{margin:0}}><span className="label">Amount (AUD, per item)</span><input className="input" type="number" min="0" step="0.01" value={expenseForm.amount||''} onChange={e=>setExpenseForm(f=>({...f,amount:nonNegInput(e.target.value)}))}/></label>
-                </div>
-                <div className="grid-2" style={{gap:10, marginBottom:10}}>
-                  <label className="field" style={{margin:0}}><span className="label">Quantity</span>
-                    <QuantityInput value={expenseForm.quantity} onCommit={q => setExpenseForm(f=>({...f,quantity:q}))}/>
-                  </label>
-                  <label className="field" style={{margin:0}}><span className="label">Category</span>
-                    <select className="select" value={expenseForm.category||'parts'} onChange={e=>setExpenseForm(f=>({...f,category:e.target.value}))}>
-                      {['tools','equipment','parts','software','other'].map(c=><option key={c}>{c}</option>)}
-                    </select>
-                  </label>
-                  <label className="field" style={{margin:0}}><span className="label">Part status</span>
-                    <select className="select" value={expenseForm.partStatus||''} onChange={e=>setExpenseForm(f=>({...f,partStatus:e.target.value}))}>
-                      <option value="">N/A</option>
-                      {['ordered','arrived','installed','returned'].map(s=><option key={s} value={s}>{s.charAt(0).toUpperCase()+s.slice(1)}</option>)}
-                    </select>
-                  </label>
-                </div>
-                <div className="grid-2" style={{gap:10, marginBottom:10}}>
-                  <label className="field" style={{margin:0}}><span className="label">Date</span><input className="input" type="date" value={auDateToISO(expenseForm.date)} onChange={e=>setExpenseForm(f=>({...f,date:isoToAuDate(e.target.value)}))}/></label>
-                  <label className="field" style={{margin:0}}><span className="label">Notes</span><input className="input" value={expenseForm.notes||''} onChange={e=>setExpenseForm(f=>({...f,notes:e.target.value}))}/></label>
-                </div>
-                <label style={{display:'flex',alignItems:'center',gap:8,cursor:'pointer',marginBottom:12,fontSize:13}}>
-                  <input type="checkbox" checked={!!expenseForm.isSecondHand} onChange={e=>setExpenseForm(f=>({...f,isSecondHand:e.target.checked}))} style={{width:15,height:15}}/>
-                  Second-hand
-                </label>
-                <div style={{display:'flex', gap:8}}>
-                  <button className="btn btn-sm" onClick={() => saveExpense(expenseForm)}>Save expense</button>
-                  <button className="btn btn-ghost btn-sm" onClick={() => { setExpenseEdit(null); setExpenseForm({}); }}>Cancel</button>
-                </div>
-              </div>
-            )}
-            {linkedExpenses.length > 0 && (
-              <div style={{display:'grid', gridTemplateColumns:'repeat(auto-fit, minmax(96px, 1fr))', gap:'10px 16px', padding:'10px 14px', background: profit >= 0 ? '#d8e7d0' : '#f3d5c5', marginTop:4}}>
-                <div><div className="mono" style={{fontSize:10, color:'var(--ink-2)'}}>ORDER TOTAL</div><div className="mono" style={{fontSize:14, fontWeight:600, color:'var(--ink-1)'}}>${(Number(form.total)||0).toLocaleString('en-AU',{minimumFractionDigits:2})}</div></div>
-                <div><div className="mono" style={{fontSize:10, color:'var(--ink-2)'}}>PAID</div><div className="mono" style={{fontSize:14, fontWeight:600, color:'var(--ink-1)'}}>${amountPaid.toLocaleString('en-AU',{minimumFractionDigits:2})}</div></div>
-                <div><div className="mono" style={{fontSize:10, color:'var(--ink-2)'}}>PARTS COST</div><div className="mono" style={{fontSize:14, fontWeight:600, color:'var(--rust)'}}>-${partsCost.toLocaleString('en-AU',{minimumFractionDigits:2})}</div></div>
-                {returnedCost > 0 && <div><div className="mono" style={{fontSize:10, color:'#345526'}}>RETURNED</div><div className="mono" style={{fontSize:14, fontWeight:600, color:'#345526'}}>+${returnedCost.toLocaleString('en-AU',{minimumFractionDigits:2})}</div></div>}
-                <div><div className="mono" style={{fontSize:10, color: profit >= 0 ? '#345526' : '#7a3a18'}}>PROFIT</div><div className="mono" style={{fontSize:14, fontWeight:600, color: profit >= 0 ? '#345526' : '#7a3a18'}}>${profit.toLocaleString('en-AU',{minimumFractionDigits:2})}</div></div>
-                <div><div className="mono" style={{fontSize:10, color:'var(--ink-2)'}}>MARGIN</div><div className="mono" style={{fontSize:14, fontWeight:600, color:'var(--ink-2)'}}>{profitRevenue ? Math.round(profit / profitRevenue * 100) : 0}%</div></div>
-              </div>
-            )}
-          </div>
-
         </div>
         <div className="order-col">
           <label className="field"><span className="label">Fulfilment</span>
@@ -2324,6 +2262,69 @@ function OrderDrawer({ edit, expenses, customers, services = [], onClose, onRowU
               );
             })}
           </>}
+
+          <div style={{borderTop:'1px solid var(--line)', margin:'12px 0 16px'}}/>
+          <label className="field"><span className="label">Order Total (AUD){(form.lineItems||[]).length > 0 && <span style={{color:'var(--ink-3)', fontWeight:400}}> - set by line items{Number(form.discountAmount) > 0 ? ' less discount' : ''}</span>}</span>
+            <input className="input" type="number" min="0" step="0.01" disabled={(form.lineItems||[]).length > 0} value={form.total||''} onChange={e=>setForm({...form,total:Number(e.target.value)})}/>
+          </label>
+
+          <div style={{marginBottom:12}}>
+            <div style={{display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:8}}>
+              <div className="mono" style={{fontSize:10, color:'var(--ink-2)'}}>LINKED EXPENSES ({linkedExpenses.length})</div>
+              {expenseEdit !== 'new' && <button className="btn btn-ghost btn-sm" style={{fontSize:11}} onClick={() => { setExpenseEdit('new'); setExpenseForm(blankExpense(form.id)); }}>+ Add expense</button>}
+            </div>
+            {linkedExpenses.length === 0 && expenseEdit !== 'new' && <div className="mono" style={{fontSize:11, color:'var(--ink-3)', marginBottom:8}}>No expenses linked.</div>}
+            {linkedExpenses.map(e => (
+              <ExpenseRow key={e.id} e={e} isEditing={expenseEdit === e.id} expenseForm={expenseForm}
+                setExpenseForm={setExpenseForm} setExpenseEdit={setExpenseEdit} saveExpense={saveExpense} deleteExpense={deleteExpense} />
+            ))}
+            {expenseEdit === 'new' && (
+              <div style={{padding:'12px', background:'var(--paper)', border:'1px solid var(--ochre)', marginBottom:6}}>
+                <div className="grid-2" style={{gap:10, marginBottom:10}}>
+                  <label className="field" style={{margin:0}}><span className="label">Description</span><input className="input" value={expenseForm.description||''} onChange={e=>setExpenseForm(f=>({...f,description:e.target.value}))} autoFocus/></label>
+                  <label className="field" style={{margin:0}}><span className="label">Amount (AUD, per item)</span><input className="input" type="number" min="0" step="0.01" value={expenseForm.amount||''} onChange={e=>setExpenseForm(f=>({...f,amount:nonNegInput(e.target.value)}))}/></label>
+                </div>
+                <div className="grid-2" style={{gap:10, marginBottom:10}}>
+                  <label className="field" style={{margin:0}}><span className="label">Quantity</span>
+                    <QuantityInput value={expenseForm.quantity} onCommit={q => setExpenseForm(f=>({...f,quantity:q}))}/>
+                  </label>
+                  <label className="field" style={{margin:0}}><span className="label">Category</span>
+                    <select className="select" value={expenseForm.category||'parts'} onChange={e=>setExpenseForm(f=>({...f,category:e.target.value}))}>
+                      {['tools','equipment','parts','software','other'].map(c=><option key={c}>{c}</option>)}
+                    </select>
+                  </label>
+                  <label className="field" style={{margin:0}}><span className="label">Part status</span>
+                    <select className="select" value={expenseForm.partStatus||''} onChange={e=>setExpenseForm(f=>({...f,partStatus:e.target.value}))}>
+                      <option value="">N/A</option>
+                      {['ordered','arrived','installed','returned'].map(s=><option key={s} value={s}>{s.charAt(0).toUpperCase()+s.slice(1)}</option>)}
+                    </select>
+                  </label>
+                </div>
+                <div className="grid-2" style={{gap:10, marginBottom:10}}>
+                  <label className="field" style={{margin:0}}><span className="label">Date</span><input className="input" type="date" value={auDateToISO(expenseForm.date)} onChange={e=>setExpenseForm(f=>({...f,date:isoToAuDate(e.target.value)}))}/></label>
+                  <label className="field" style={{margin:0}}><span className="label">Notes</span><input className="input" value={expenseForm.notes||''} onChange={e=>setExpenseForm(f=>({...f,notes:e.target.value}))}/></label>
+                </div>
+                <label style={{display:'flex',alignItems:'center',gap:8,cursor:'pointer',marginBottom:12,fontSize:13}}>
+                  <input type="checkbox" checked={!!expenseForm.isSecondHand} onChange={e=>setExpenseForm(f=>({...f,isSecondHand:e.target.checked}))} style={{width:15,height:15}}/>
+                  Second-hand
+                </label>
+                <div style={{display:'flex', gap:8}}>
+                  <button className="btn btn-sm" onClick={() => saveExpense(expenseForm)}>Save expense</button>
+                  <button className="btn btn-ghost btn-sm" onClick={() => { setExpenseEdit(null); setExpenseForm({}); }}>Cancel</button>
+                </div>
+              </div>
+            )}
+            {linkedExpenses.length > 0 && (
+              <div style={{display:'grid', gridTemplateColumns:'repeat(auto-fit, minmax(96px, 1fr))', gap:'10px 16px', padding:'10px 14px', background: profit >= 0 ? '#d8e7d0' : '#f3d5c5', marginTop:4}}>
+                <div><div className="mono" style={{fontSize:10, color:'var(--ink-2)'}}>ORDER TOTAL</div><div className="mono" style={{fontSize:14, fontWeight:600, color:'var(--ink-1)'}}>${(Number(form.total)||0).toLocaleString('en-AU',{minimumFractionDigits:2})}</div></div>
+                <div><div className="mono" style={{fontSize:10, color:'var(--ink-2)'}}>PAID</div><div className="mono" style={{fontSize:14, fontWeight:600, color:'var(--ink-1)'}}>${amountPaid.toLocaleString('en-AU',{minimumFractionDigits:2})}</div></div>
+                <div><div className="mono" style={{fontSize:10, color:'var(--ink-2)'}}>PARTS COST</div><div className="mono" style={{fontSize:14, fontWeight:600, color:'var(--rust)'}}>-${partsCost.toLocaleString('en-AU',{minimumFractionDigits:2})}</div></div>
+                {returnedCost > 0 && <div><div className="mono" style={{fontSize:10, color:'#345526'}}>RETURNED</div><div className="mono" style={{fontSize:14, fontWeight:600, color:'#345526'}}>+${returnedCost.toLocaleString('en-AU',{minimumFractionDigits:2})}</div></div>}
+                <div><div className="mono" style={{fontSize:10, color: profit >= 0 ? '#345526' : '#7a3a18'}}>PROFIT</div><div className="mono" style={{fontSize:14, fontWeight:600, color: profit >= 0 ? '#345526' : '#7a3a18'}}>${profit.toLocaleString('en-AU',{minimumFractionDigits:2})}</div></div>
+                <div><div className="mono" style={{fontSize:10, color:'var(--ink-2)'}}>MARGIN</div><div className="mono" style={{fontSize:14, fontWeight:600, color:'var(--ink-2)'}}>{profitRevenue ? Math.round(profit / profitRevenue * 100) : 0}%</div></div>
+              </div>
+            )}
+          </div>
 
           <div style={{borderTop:'1px solid var(--line)', margin:'12px 0 16px'}}/>
           <div style={{display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:10}}>
