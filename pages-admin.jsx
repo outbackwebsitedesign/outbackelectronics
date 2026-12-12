@@ -64,6 +64,8 @@ function cashRound(amount) {
   return Math.round(amount * 20) / 20;
 }
 
+// Matches isWebsiteOrder() in server.js: only these orders get automatic emails.
+function isWebsiteOrderClient(o) { return !!(o && (o.stripeSessionId || o.source === 'website')); }
 function postHeaders() { return { 'Content-Type': 'application/json', 'X-CSRF-Token': getCsrf() }; }
 
 // Persistent polite live region so screen readers announce toasts.
@@ -2459,7 +2461,7 @@ function OrderDrawer({ edit, expenses, customers, services = [], onClose, onRowU
             </div>
           ) : (
             <>
-              <div style={{fontSize:12, color:'var(--ink-2)', marginBottom:10}}>Ask the customer whether they want their money back or store credit, then choose below. The customer is emailed automatically and the order is marked refunded.</div>
+              <div style={{fontSize:12, color:'var(--ink-2)', marginBottom:10}}>Ask the customer whether they want their money back or store credit, then choose below. The order is marked refunded. {isWebsiteOrderClient(form) ? 'This was a website order, so the customer is emailed automatically.' : 'No email is sent, so let the customer know yourself.'}</div>
               {maxRefund > 0 && (
                 <button className="btn btn-ghost btn-sm" style={{fontSize:11, marginBottom:8}}
                   onClick={() => setRefundEntry(v => ({...v, amount: maxRefund.toFixed(2)}))}>

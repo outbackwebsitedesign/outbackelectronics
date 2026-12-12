@@ -12684,9 +12684,10 @@ const adminServer = http.createServer(async (req, res) => {
     (body.columns || []).forEach(col => {
       (col.cards || []).forEach(card => {
         const wasIn = prevCardCol[card.id];
+        // Owner rule: repairs are handled in the admin and never email anyone
+        // by themselves, so moving a card sends nothing. Reward points for a
+        // finished repair are still granted.
         if (wasIn && wasIn !== col.id && card.email) {
-          const tmpl = emailRepairUpdate({ repairId: card.id, customerName: card.customer || card.name, status: col.label || col.id, notes: card.notes });
-          sendEmail({ to: card.email, ...tmpl });
           if ((col.label || col.id) === 'Done') {
             const pts = Math.floor(Number(card.total || card.cost) || 0);
             if (pts > 0) grantRewardPoints(card.email, pts, 'repair', `Repair ${card.id}`, `repair-${card.id}`);
@@ -14406,6 +14407,9 @@ async function runDuePaymentPlanCharges() {
     let dirty = false;
     for (let i = 0; i < orders.length; i++) {
       const order = orders[i];
+      // Plans on orders staff entered send no emails at all, to the customer or
+      // the shop (owner rule); only website orders get plan emails.
+      const mail = isWebsiteOrder(order) ? sendEmail : () => Promise.resolve(false);
       const plan = order.paymentPlan;
       if (!plan || plan.status !== 'active') continue;
       const progress = paymentPlanProgress(order);
@@ -14421,10 +14425,10 @@ async function runDuePaymentPlanCharges() {
         orders[i] = { ...order, paymentPlan: { ...plan, status: 'defaulted', defaultedAt: new Date().toISOString(), defaultedOnDueDate: progress.nextDue.dueDate } };
         dirty = true;
         if (order.email) {
-          sendEmail({ to: order.email, ...emailPlanDefaulted({ orderId: order.id, customerName: order.cust, balance: progress.remaining, dueDate: progress.nextDue.dueDate }) }).catch(() => {});
+          mail({ to: order.email, ...emailPlanDefaulted({ orderId: order.id, customerName: order.cust, balance: progress.remaining, dueDate: progress.nextDue.dueDate }) }).catch(() => {});
         }
         if (getNotifyEmail()) {
-          sendEmail({ to: getNotifyEmail(), ...emailStaffPlanDefaulted({ orderId: order.id, name: order.cust, email: order.email, balance: progress.remaining, dueDate: progress.nextDue.dueDate }) }).catch(() => {});
+          mail({ to: getNotifyEmail(), ...emailStaffPlanDefaulted({ orderId: order.id, name: order.cust, email: order.email, balance: progress.remaining, dueDate: progress.nextDue.dueDate }) }).catch(() => {});
         }
         continue;
       }
@@ -14442,7 +14446,7 @@ async function runDuePaymentPlanCharges() {
         if (order.email) {
           const referOn = new Date(dueDate);
           referOn.setDate(referOn.getDate() + PLAN_DEFAULT_GRACE_DAYS + 1);
-          sendEmail({ to: order.email, ...emailPlanFinalNotice({
+          mail({ to: order.email, ...emailPlanFinalNotice({
             orderId: order.id, customerName: order.cust, amount: progress.nextDue.amount,
             balance: progress.remaining, dueDate: progress.nextDue.dueDate, referOn: ymd(referOn),
           }) }).catch(() => {});
@@ -14488,16 +14492,16 @@ async function runDuePaymentPlanCharges() {
               orderId: order.id, customerName: order.cust, amount: progress.nextDue.amount,
               remaining: newProgress.remaining, nextDueDate: newProgress.nextDue ? newProgress.nextDue.dueDate : null,
             });
-            sendEmail({ to: order.email, ...tmpl }).catch(() => {});
+            mail({ to: order.email, ...tmpl }).catch(() => {});
           }
         } else {
           orders[i] = { ...order, paymentPlan: { ...planState, lastAutoAttempt: { dueDate: progress.nextDue.dueDate, date: new Date().toISOString(), status: 'failed', error: errMsg } } };
           dirty = true;
           if (order.email) {
-            sendEmail({ to: order.email, ...emailInstallmentFailed({ orderId: order.id, customerName: order.cust, amount: progress.nextDue.amount, dueDate: progress.nextDue.dueDate }) }).catch(() => {});
+            mail({ to: order.email, ...emailInstallmentFailed({ orderId: order.id, customerName: order.cust, amount: progress.nextDue.amount, dueDate: progress.nextDue.dueDate }) }).catch(() => {});
           }
           if (getNotifyEmail()) {
-            sendEmail({ to: getNotifyEmail(), ...emailStaffInstallmentFailed({ orderId: order.id, name: order.cust, email: order.email, amount: progress.nextDue.amount }) }).catch(() => {});
+            mail({ to: getNotifyEmail(), ...emailStaffInstallmentFailed({ orderId: order.id, name: order.cust, email: order.email, amount: progress.nextDue.amount }) }).catch(() => {});
           }
         }
         continue;
@@ -14514,7 +14518,7 @@ async function runDuePaymentPlanCharges() {
           amount: progress.nextDue.amount, dueDate: progress.nextDue.dueDate,
           overdue: dueDate < today,
         });
-        sendEmail({ to: order.email, ...tmpl }).catch(() => {});
+        mail({ to: order.email, ...tmpl }).catch(() => {});
       }
       orders[i] = { ...order, paymentPlan: { ...planState, lastReminderSentFor: progress.nextDue.dueDate } };
       dirty = true;
