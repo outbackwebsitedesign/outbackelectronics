@@ -1998,6 +1998,24 @@ function OrderDrawer({ edit, expenses, customers, services = [], onClose, onRowU
         <div style={{fontSize:11, color:'var(--ink-3)', marginTop:4}}>Used for callout distance. Falls back to Shipping Address if left blank.</div>
       </label>
       <label className="field"><span className="label">Date</span><input className="input" type="date" value={isoFromOrderDate(form.date)} onChange={e=>setForm({...form,date:orderDateFromISO(e.target.value)})}/></label>
+      {/* Payment terms: 7 calendar days from the invoice date. New orders get
+          that date by default; a later date is for extended terms agreed in
+          writing. Orders from before the 7-day terms have no due date. */}
+      {!form.paymentPlan && (() => {
+        const plus7 = (iso) => { const d = iso ? new Date(iso + 'T00:00:00') : new Date(); d.setDate(d.getDate() + 7); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; };
+        const standard = plus7(isoFromOrderDate(form.date));
+        const value = form.invoiceDueDate || (form._isNew ? standard : '');
+        return (
+          <label className="field"><span className="label">Payment due</span>
+            <input className="input" type="date" value={value} onChange={e=>setForm({...form, invoiceDueDate: e.target.value})}/>
+            <div style={{fontSize:11, color:'var(--ink-3)', marginTop:4}}>
+              {value
+                ? (value === standard ? 'Standard terms: 7 days from the invoice date. Shown on the invoice.' : value > standard ? 'Later than the standard 7 days: only for extended terms agreed in writing.' : 'Earlier than the standard 7 days. Shown on the invoice.')
+                : 'No due date: this order was created before the 7-day payment terms, so its original terms still apply.'}
+            </div>
+          </label>
+        );
+      })()}
 
       <div className="field">
         <span className="label">Line items</span>

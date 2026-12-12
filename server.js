@@ -692,6 +692,28 @@ function addPlanFrequency(date, frequency) {
 }
 function ymd(d) { return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
 
+// Invoice payment terms: general invoices are due this many calendar days
+// after the invoice date (Terms & Conditions, Payment Terms). Every order
+// created from 12 December 2026 stores its own due date (invoiceDueDate,
+// yyyy-mm-dd); orders created before that have none and keep their old terms.
+const INVOICE_TERMS_DAYS = 7;
+// Reads an order date in any stored format (19/11/2026, 19 Nov 2026, ISO).
+function parseOrderDate(raw) {
+  const str = String(raw || '').trim();
+  if (!str) return null;
+  const au = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(str);
+  if (au) { const d = new Date(Number(au[3]), Number(au[2]) - 1, Number(au[1])); return isNaN(d) ? null : d; }
+  const d = new Date(str);
+  return isNaN(d) ? null : new Date(d.getFullYear(), d.getMonth(), d.getDate());
+}
+// The due date for an invoice dated `orderDate` (today if unreadable).
+function invoiceDueFrom(orderDate, days = INVOICE_TERMS_DAYS) {
+  const d = parseOrderDate(orderDate) || new Date();
+  d.setDate(d.getDate() + days);
+  return ymd(d);
+}
+function isYmd(v) { return /^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) && !isNaN(new Date(v)); }
+
 // Builds a schedule of {dueDate, amount} entries covering `total`, stepping by
 // `frequency` from `startDate`. The final entry is sized to the remainder so
 // the schedule always sums exactly to `total` regardless of rounding.
@@ -4433,6 +4455,8 @@ function orderFromQuote(quote, { paymentPlan } = {}) {
     payments: [],
     sourceQuoteId: quote.id,
     quoteRef: quote.quoteRef || '',
+    // A payment plan has its own instalment dates instead of one due date.
+    ...(paymentPlan && total >= paymentPlanMinTotal ? {} : { invoiceDueDate: invoiceDueFrom(new Date()) }),
     ...(paymentPlan && total >= paymentPlanMinTotal ? { paymentPlan: {
       status: 'active',
       frequency: paymentPlan.frequency,
@@ -4522,10 +4546,13 @@ function buildInvoicePdf(order, shop) {
       .text(shopAddress || '', hasLogo ? 130 : 50, 56, { width: 280 })
       .text([shop.phone, shop.email].filter(Boolean).join('  ·  '), hasLogo ? 130 : 50, 70, { width: 280 });
 
-    doc.font('Helvetica-Bold').fontSize(26).fillColor('#fff').text('INVOICE', 0, 30, { width: 545, align: 'right' });
+    // Orders from before the 7-day terms have no due date and print as before.
+    const dueDate = isYmd(order.invoiceDueDate) ? new Date(order.invoiceDueDate + 'T00:00:00').toLocaleDateString('en-AU', { day: '2-digit', month: 'short', year: 'numeric' }) : '';
+    doc.font('Helvetica-Bold').fontSize(26).fillColor('#fff').text('INVOICE', 0, dueDate ? 24 : 30, { width: 545, align: 'right' });
     doc.font('Helvetica').fontSize(10).fillColor('#fde6d6')
-      .text(`Invoice #: ${order.id}`, 0, 64, { width: 545, align: 'right' })
-      .text(`Date: ${order.date || ''}`, 0, 78, { width: 545, align: 'right' });
+      .text(`Invoice #: ${order.id}`, 0, dueDate ? 56 : 64, { width: 545, align: 'right' })
+      .text(`Date: ${order.date || ''}`, 0, dueDate ? 70 : 78, { width: 545, align: 'right' });
+    if (dueDate) doc.font('Helvetica-Bold').fontSize(10).fillColor('#fff').text(`Due: ${dueDate}`, 0, 84, { width: 545, align: 'right' });
 
     doc.fillColor('#000');
     doc.y = 140;
@@ -4561,7 +4588,7 @@ function buildInvoicePdf(order, shop) {
     doc.text(fmtMoney(paid), colAmountX, y, { width: 79, align: 'right' });
     y += 24;
     doc.rect(50, y - 6, 495, 28).fill(balance > 0 ? '#fbe9e4' : '#eaf3ea');
-    doc.font('Helvetica-Bold').fontSize(12).fillColor(balance > 0 ? RUST : '#2e7d32').text('Balance Due', colDescX + 6, y, { width: colWidth - 95 - 6 });
+    doc.font('Helvetica-Bold').fontSize(12).fillColor(balance > 0 ? RUST : '#2e7d32').text(balance > 0 && dueDate ? `Balance Due by ${dueDate}` : 'Balance Due', colDescX + 6, y, { width: colWidth - 95 - 6 });
     doc.text(fmtMoney(balance), colAmountX, y, { width: 79, align: 'right' });
     y += 40;
 
@@ -7731,6 +7758,7 @@ const mainServer = http.createServer(async (req, res) => {
           reviewItems: buildReviewItems(lineItems.map(li => li.productId)),
           total: orderGross,
           date: new Date().toLocaleDateString('en-AU', { day:'2-digit', month:'short', year:'numeric' }),
+          invoiceDueDate: invoiceDueFrom(new Date(), 0), // paid at purchase
           fulfilment: 'pending',
           payments: [{ amount: gcDiscount, method: 'Gift Card', note: gcCodeNorm, date: new Date().toLocaleDateString('en-AU', { day:'2-digit', month:'short', year:'numeric' }) }],
         };
@@ -8219,6 +8247,7 @@ const mainServer = http.createServer(async (req, res) => {
           reviewItems: buildReviewItems(meta.cartItems ? meta.cartItems.split('|').map(e => e.split(':')[0]) : (productId ? [productId] : [])),
           total: amountAud + gcDiscount,
           date: new Date().toLocaleDateString('en-AU', { day: '2-digit', month: '2-digit', year: 'numeric' }),
+          invoiceDueDate: invoiceDueFrom(new Date(), 0), // paid at purchase
           fulfilment: 'pending',
           payments: [{
             amount: amountAud,
@@ -9837,6 +9866,13 @@ const adminServer = http.createServer(async (req, res) => {
     // registration, order lookup, review requests) - orders created via Stripe
     // checkout already get one, but manually-entered orders never did until now.
     if (!bodyToStore.warrantyToken) bodyToStore.warrantyToken = crypto.randomBytes(16).toString('hex');
+    // Due date: a new order gets one (7 days from its date unless staff set a
+    // later date for agreed extended terms). An existing order keeps the one it
+    // has unless staff change it; orders from before the 7-day terms have none.
+    if (isYmd(body.invoiceDueDate)) bodyToStore.invoiceDueDate = body.invoiceDueDate;
+    else if (isNew && !bodyToStore.paymentPlan) bodyToStore.invoiceDueDate = invoiceDueFrom(bodyToStore.date);
+    else if (existing && existing.invoiceDueDate && body.invoiceDueDate === undefined) bodyToStore.invoiceDueDate = existing.invoiceDueDate;
+    else delete bodyToStore.invoiceDueDate;
     if (isNew) {
       // Never treat a same-ID match as "this row" for a brand-new order, another
       // request (e.g. a customer accepting a quote) may have claimed that number
