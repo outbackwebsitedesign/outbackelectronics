@@ -9416,7 +9416,14 @@ const adminServer = http.createServer(async (req, res) => {
   }
   if (req.method === 'GET' && url.pathname === '/api/admin/quotes') {
     const session = requireRole(req, res, 'staff'); if (!session) return;
-    return json(res, 200, { items: readQuotes() });
+    // Quotes saved before every quote kept a creation date show the one in
+    // their id (quot-<milliseconds>) rather than no date at all.
+    const items = readQuotes().map(q => {
+      if (q.createdAt) return q;
+      const m = /^quot-(\d{13})$/.exec(String(q.id || ''));
+      return m ? { ...q, createdAt: new Date(Number(m[1])).toISOString() } : q;
+    });
+    return json(res, 200, { items });
   }
   if (req.method === 'GET' && url.pathname === '/api/admin/safety-notices') {
     const session = requireRole(req, res, 'staff'); if (!session) return;
@@ -10198,6 +10205,90 @@ const adminServer = http.createServer(async (req, res) => {
 
   // Emails the invoice PDF to the customer. Only ever sent from the Send
   // invoice button; it is the one order email for orders staff enter.
+  // ── Overview quick actions: one click, no opening the order. Each changes
+  // only the fields it is about, never the rest of the order.
+  if (req.method === 'POST' && url.pathname === '/api/admin/quick/part-arrived') {
+    const session = requireRole(req, res, 'manager'); if (!session) return;
+    let body; try { body = await readJson(req); } catch { return json(res, 400, { error: 'invalid_json' }); }
+    const expenses = readExpenses();
+    const ex = expenses.find(e => e.id === body.expenseId);
+    if (!ex) return json(res, 404, { error: 'not_found', message: 'That part is no longer listed.' });
+    if (ex.partStatus !== 'ordered') return json(res, 409, { error: 'not_ordered', message: 'That part is no longer marked as ordered.' });
+    const today = new Date().toLocaleDateString('en-AU', { day: '2-digit', month: 'short', year: 'numeric' });
+    ex.partStatus = 'arrived';
+    ex.arrivedAt = today;
+    writeExpenses(expenses);
+    // The matching part on the order (same name) is marked delivered too, and
+    // the order moves on to "building" once all its parts are in, as the
+    // order page does when a part is marked delivered there.
+    let orderUpdate = null;
+    const orders = readOrders();
+    const oi = ex.jobId ? orders.findIndex(o => o.id === ex.jobId) : -1;
+    if (oi >= 0 && Array.isArray(orders[oi].parts)) {
+      const norm = v => String(v || '').trim().toLowerCase();
+      const o = orders[oi];
+      const pi = o.parts.findIndex(p => norm(p.name) === norm(ex.description) && ['pending', 'ordered'].includes(p.status || 'pending'));
+      if (pi >= 0) {
+        const parts = o.parts.map((p, i) => i === pi ? { ...p, status: 'delivered', deliveredAt: p.deliveredAt || today } : p);
+        const STAGES = ['pending', 'ordering', 'building', 'testing', 'packed', 'shipped', 'fulfilled', 'refunded'];
+        let derived = o.fulfilment || 'pending';
+        if (parts.some(p => ['ordered', 'delivered', 'installed'].includes(p.status))) derived = 'ordering';
+        if (parts.every(p => ['delivered', 'installed'].includes(p.status))) derived = 'building';
+        if (parts.every(p => p.status === 'installed')) derived = 'testing';
+        const fulfilment = STAGES.indexOf(derived) > STAGES.indexOf(o.fulfilment || 'pending') ? derived : o.fulfilment;
+        orders[oi] = { ...o, parts, fulfilment };
+        writeOrders(orders);
+        orderUpdate = { id: o.id, parts, fulfilment };
+      }
+    }
+    auditAdminAction({ req, session, action: 'quick.part-arrived', result: { status: 'ok', changed: { expenseId: ex.id, jobId: ex.jobId || null } } });
+    return json(res, 200, { ok: true, expense: ex, order: orderUpdate });
+  }
+  if (req.method === 'POST' && url.pathname === '/api/admin/quick/order-stage') {
+    const session = requireRole(req, res, 'manager'); if (!session) return;
+    let body; try { body = await readJson(req); } catch { return json(res, 400, { error: 'invalid_json' }); }
+    const STAGES = ['pending', 'ordering', 'building', 'testing', 'packed', 'shipped', 'fulfilled'];
+    if (!STAGES.includes(body.fulfilment)) return json(res, 422, { error: 'invalid_stage' });
+    const orders = readOrders();
+    const idx = orders.findIndex(o => o.id === body.id);
+    if (idx < 0) return json(res, 404, { error: 'not_found' });
+    const prev = orders[idx];
+    if (prev.fulfilment === body.fulfilment) return json(res, 200, { ok: true, order: { id: prev.id, fulfilment: prev.fulfilment } });
+    orders[idx] = { ...prev, fulfilment: body.fulfilment };
+    writeOrders(orders);
+    // Same side effects as saving the order page: points when delivered, and
+    // the shipped email only for website orders that have a tracking number.
+    if (body.fulfilment === 'fulfilled' && prev.email) {
+      const pts = Math.floor(Number(prev.total) || 0);
+      if (pts > 0) grantRewardPoints(prev.email, pts, 'order', `Order ${prev.id}`, `order-${prev.id}`);
+    }
+    if (body.fulfilment === 'shipped' && prev.trackingNumber && prev.email && isWebsiteOrder(prev)) {
+      const tmpl = emailOrderShipped({ orderId: prev.id, warrantyToken: prev.warrantyToken, customerName: prev.cust, trackingNumber: prev.trackingNumber });
+      sendEmail({ to: prev.email, ...tmpl }).catch(() => {});
+    }
+    auditAdminAction({ req, session, action: 'quick.order-stage', result: { status: 'ok', changed: { id: prev.id, from: prev.fulfilment || 'pending', to: body.fulfilment } } });
+    return json(res, 200, { ok: true, order: { id: prev.id, fulfilment: body.fulfilment } });
+  }
+  if (req.method === 'POST' && url.pathname === '/api/admin/quick/order-paid') {
+    const session = requireRole(req, res, 'manager'); if (!session) return;
+    let body; try { body = await readJson(req); } catch { return json(res, 400, { error: 'invalid_json' }); }
+    const method = body.method === 'Cash' ? 'Cash' : body.method === 'Bank Transfer' ? 'Bank Transfer' : null;
+    if (!method) return json(res, 422, { error: 'invalid_method' });
+    const orders = readOrders();
+    const idx = orders.findIndex(o => o.id === body.id);
+    if (idx < 0) return json(res, 404, { error: 'not_found' });
+    const o = orders[idx];
+    const paid = (o.payments || []).reduce((t, p) => t + (Number(p.amount) || 0), 0);
+    const owed = Math.round(((Number(o.total) || 0) - paid) * 100) / 100;
+    if (!(owed > 0)) return json(res, 409, { error: 'nothing_owing', message: 'Nothing is owing on this order.' });
+    // Cash is rounded to the nearest 5 cents, as on the order page.
+    const amount = method === 'Cash' ? Math.round(owed * 20) / 20 : owed;
+    const payment = { amount, method, note: 'Paid in full', date: new Date().toLocaleDateString('en-AU', { day: '2-digit', month: 'short', year: 'numeric' }) };
+    orders[idx] = { ...o, payments: [...(o.payments || []), payment] };
+    writeOrders(orders);
+    auditAdminAction({ req, session, action: 'quick.order-paid', result: { status: 'ok', changed: { id: o.id, amount, method, paymentsBefore: paid, paymentsAfter: paid + amount } } });
+    return json(res, 200, { ok: true, order: { id: o.id, payments: orders[idx].payments } });
+  }
   if (req.method === 'POST' && url.pathname === '/api/admin/orders/send-invoice') {
     const session = requireRole(req, res, 'staff'); if (!session) return;
     let body; try { body = await readJson(req); } catch { return json(res, 400, { error: 'invalid_json' }); }
@@ -10382,6 +10473,10 @@ const adminServer = http.createServer(async (req, res) => {
     const quotes = readQuotes();
     const idx = quotes.findIndex(q => q.id && q.id === body.id);
     const prev = idx >= 0 ? quotes[idx] : null;
+    // Every quote keeps the date it was created. Older admin quotes saved
+    // without one get it back from their id (quot-<milliseconds>).
+    const fromId = /^quot-(\d{13})$/.exec(String(body.id || ''));
+    body.createdAt = (prev && prev.createdAt) || body.createdAt || (fromId ? new Date(Number(fromId[1])).toISOString() : new Date().toISOString());
     if (idx >= 0) { quotes[idx] = body; } else { body.id = 'quot-' + Date.now(); quotes.push(body); }
     writeQuotes(quotes);
     // Email customer if a reply was just added or status changed to replied/approved/declined
@@ -11842,6 +11937,7 @@ const adminServer = http.createServer(async (req, res) => {
       ...existingQuote,
       ...body,
       id: body.id || existingQuote?.id || ('quot-' + Date.now()),
+      createdAt: existingQuote?.createdAt || body.createdAt || new Date().toISOString(),
       email,
       status: 'quoted',
       quoteRef,

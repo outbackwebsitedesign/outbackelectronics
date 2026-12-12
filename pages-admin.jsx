@@ -1062,14 +1062,52 @@ function parseOrderDate(dateStr) {
   return null;
 }
 
+// A titled box of one-click rows on the Overview.
+function QuickPanel({ title, count, empty, children }) {
+  return (
+    <div style={{background:'var(--paper)', border:'1px solid var(--line)', padding:'18px 20px'}}>
+      <div style={{display:'flex', justifyContent:'space-between', alignItems:'baseline', marginBottom:6}}>
+        <span className="eyebrow">{title}</span>
+        {count > 0 && <span className="mono" style={{fontSize:11, color:'var(--ink-3)'}}>{count}</span>}
+      </div>
+      {count === 0 ? <div style={{fontSize:13, color:'var(--ink-3)', padding:'6px 0 2px'}}>{empty}</div> : children}
+    </div>
+  );
+}
+function QuickRow({ main, sub, actions }) {
+  return (
+    <div style={{display:'flex', justifyContent:'space-between', alignItems:'center', gap:12, padding:'9px 0', borderTop:'1px solid var(--line)'}}>
+      <div style={{minWidth:0, flex:1}}>
+        <div style={{fontSize:13, lineHeight:1.35}}>{main}</div>
+        {sub && <div style={{fontSize:11.5, color:'var(--ink-3)', marginTop:2}}>{sub}</div>}
+      </div>
+      <div style={{display:'flex', gap:6, flexShrink:0}}>{actions}</div>
+    </div>
+  );
+}
+
 function AdminOverview({ go }) {
   const [overview, setOverview] = useState(null);
   const [orders, setOrders] = useState(null);
   const [repairs, setRepairs] = useState(null);
   const [quotes, setQuotes] = useState(null);
-  const [catalog, setCatalog] = useState(null);
+  const [expenses, setExpenses] = useState(null);
   const [missingShop, setMissingShop] = useState([]);
+  const [quickBusy, setQuickBusy] = useState(null); // the button currently working
+  // One-click actions from the Overview. Each updates just that record on the
+  // server, then patches the list here so nothing needs reloading.
+  const quick = async (key, path, body, onDone) => {
+    setQuickBusy(key);
+    const r = await fetch(`/api/admin/quick/${path}`, { method:'POST', headers:postHeaders(), credentials:'include', body: JSON.stringify(body) }).catch(() => null);
+    const d = r ? await r.json().catch(() => ({})) : {};
+    setQuickBusy(null);
+    if (!r || !r.ok) { adminToast(d.message || 'That did not save. Try again.'); return; }
+    onDone(d);
+  };
+  const patchOrder = (id, patch) => setOrders(list => (list || []).map(o => o.id === id ? { ...o, ...patch } : o));
   useEffect(() => {
+    fetch('/api/admin/expenses', { credentials:'include' })
+      .then(r => r.ok ? r.json() : Promise.reject()).then(d => setExpenses(d.items || [])).catch(() => setExpenses([]));
     fetch('/api/admin/metrics', { credentials:'include' })
       .then(r => r.ok ? r.json() : Promise.reject()).then(d => { setOverview(d.overview || null); setMissingShop(d.missingShopFields || []); }).catch(() => setOverview(null));
     fetch('/api/admin/orders', { credentials:'include' })
@@ -1078,8 +1116,6 @@ function AdminOverview({ go }) {
       .then(r => r.ok ? r.json() : Promise.reject()).then(d => setRepairs(d.columns || [])).catch(() => setRepairs([]));
     fetch('/api/admin/quotes', { credentials:'include' })
       .then(r => r.ok ? r.json() : Promise.reject()).then(d => setQuotes(d.items || [])).catch(() => setQuotes([]));
-    fetch('/api/admin/catalog', { credentials:'include' })
-      .then(r => r.ok ? r.json() : Promise.reject()).then(d => setCatalog(d.products || [])).catch(() => setCatalog([]));
   }, []);
 
   const fmtAUD = n => '$' + Number(n).toLocaleString('en-AU', {minimumFractionDigits:2, maximumFractionDigits:2});
@@ -1088,10 +1124,6 @@ function AdminOverview({ go }) {
   const openRepairs = repairs === null ? '-' : repairs.filter(c => c.id !== 'done').reduce((s, c) => s + (c.cards ? c.cards.length : 0), 0);
   const ACTIVE_QUOTE_STATUSES = new Set(['new', 'in-review', 'quoted']);
   const quotesAwaiting = quotes === null ? '-' : quotes.filter(q => ACTIVE_QUOTE_STATUSES.has(q.status || 'new')).length;
-  const lowStock = catalog === null ? [] : catalog
-    .filter(p => !p.infiniteStock)
-    .map(p => ({ ...p, _stock: p.variants && p.variants.length > 0 ? p.variants.reduce((a, v) => a + (Number(v.stock) || 0), 0) : p.stock }))
-    .filter(p => p._stock != null && p._stock <= 3);
 
   return (
     <div style={{padding: 32, display:'grid', gap: 28}}>
@@ -1113,7 +1145,7 @@ function AdminOverview({ go }) {
         <StatTile label="QUOTES AWAITING" value={quotesAwaiting} tone="rust" />
       </div>
 
-      <div className="admin-split" style={{display:'grid', gridTemplateColumns:'2fr 1fr', gap:28}}>
+      <div className="admin-split" style={{display:'grid', gridTemplateColumns:'minmax(0, 1fr) minmax(0, 1fr)', gap:28, alignItems:'start'}}>
         <div>
           <div className="row-flex" style={{justifyContent:'space-between', marginBottom:12}}>
             <h3 className="serif" style={{fontSize:22}}>Activity stream</h3>
@@ -1121,9 +1153,11 @@ function AdminOverview({ go }) {
           <div style={{background:'var(--paper)', border:'1px solid var(--line)'}}>
             {(() => {
               const events = [
-                ...(orders || []).map(o => ({ type:'order', label: `Order ${o.id}`, sub: o.cust || o.items || '', date: o.date || '' })),
-                ...(quotes || []).filter(q => q.status === 'new').map(q => ({ type:'quote', label: `Quote request · ${q.name}`, sub: q.loc || '', date: '' })),
-              ].slice(-10).reverse();
+                ...(orders || []).map(o => { const iso = isoFromOrderDate(o.date); return { type:'order', label: `Order ${o.id}`, sub: o.cust || o.items || '', date: o.date || '', t: iso ? new Date(iso + 'T12:00:00').getTime() : 0, go: `/orders?open=${encodeURIComponent(o.id)}` }; }),
+                // Website and portal requests store the customer as name, quotes
+                // made here as cust; either way the stream shows who it is.
+                ...(quotes || []).filter(q => q.status === 'new').map(q => { const t = q.createdAt ? new Date(q.createdAt).getTime() : 0; return { type:'quote', label: `${q.cust ? 'Quote' : 'Quote request'} · ${q.cust || q.name || q.email || 'no name given'}`, sub: q.loc || '', date: t ? new Date(t).toLocaleDateString('en-AU', { day:'2-digit', month:'short', year:'numeric' }) : '', t }; }),
+              ].sort((a, b) => b.t - a.t).slice(0, 15);
               if (events.length === 0) return (
                 <div style={{padding:'24px 20px'}}>
                   <div style={{fontSize:13, fontWeight:600, marginBottom:14, color:'var(--ink-1)'}}>Get started - set up your store</div>
@@ -1161,6 +1195,89 @@ function AdminOverview({ go }) {
         </div>
 
         <div style={{display:'grid', gap:20}}>
+          {/* Parts still on order, from expenses marked "ordered". Arrived marks
+              the expense arrived and the matching part on the order delivered. */}
+          {(() => {
+            const onOrder = (expenses || []).filter(e => e.partStatus === 'ordered');
+            const orderIds = new Set((orders || []).map(o => o.id));
+            return (
+              <QuickPanel title="PARTS ON ORDER" count={onOrder.length} empty="No parts waiting to arrive.">
+                {onOrder.slice(0, 10).map(e => (
+                  <QuickRow key={e.id}
+                    main={<>{e.description}{Number(e.quantity) > 1 ? <span style={{color:'var(--ink-3)'}}> × {e.quantity}</span> : ''}</>}
+                    sub={<>{e.jobId ? (orderIds.has(e.jobId) ? <a href={`/orders?open=${encodeURIComponent(e.jobId)}`} style={{color:'var(--rust)'}}>{e.jobId}</a> : e.jobId) : 'No job linked'}{e.date ? ` · ordered ${e.date}` : ''}</>}
+                    actions={<button className="btn btn-sm" disabled={!!quickBusy} onClick={() => quick(`part-${e.id}`, 'part-arrived', { expenseId: e.id }, d => {
+                      setExpenses(list => (list || []).map(x => x.id === e.id ? { ...x, ...d.expense } : x));
+                      if (d.order) patchOrder(d.order.id, { parts: d.order.parts, fulfilment: d.order.fulfilment });
+                      adminToast(`${e.description} marked arrived${d.order ? ` on ${d.order.id}` : ''}.`, 'success');
+                    })}>{quickBusy === `part-${e.id}` ? 'Saving…' : 'Arrived'}</button>} />
+                ))}
+                {onOrder.length > 10 && <div style={{fontSize:12, color:'var(--ink-3)', padding:'8px 0 0'}}>+{onOrder.length - 10} more on the Expenses page</div>}
+              </QuickPanel>
+            );
+          })()}
+
+          {/* Orders not yet delivered: move to the next step or straight to delivered. */}
+          {(() => {
+            const STAGES = ['pending','ordering','building','testing','packed','shipped','fulfilled'];
+            const LABEL = { pending:'Pending', ordering:'Ordering parts', building:'Building', testing:'Testing', packed:'Packed', shipped:'Shipped', fulfilled:'Delivered' };
+            const open = (orders || []).filter(o => !o.cancelled && !o.refund && STAGES.indexOf(o.fulfilment || 'pending') >= 0 && (o.fulfilment || 'pending') !== 'fulfilled');
+            const setStage = (o, stage) => quick(`stage-${o.id}-${stage}`, 'order-stage', { id: o.id, fulfilment: stage }, () => {
+              patchOrder(o.id, { fulfilment: stage });
+              adminToast(`${o.id} marked ${LABEL[stage].toLowerCase()}.`, 'success');
+            });
+            return (
+              <QuickPanel title="ORDERS IN PROGRESS" count={open.length} empty="Every order is delivered.">
+                {open.slice(0, 10).map(o => {
+                  const cur = o.fulfilment || 'pending';
+                  const next = STAGES[STAGES.indexOf(cur) + 1];
+                  return (
+                    <QuickRow key={o.id}
+                      main={<><a href={`/orders?open=${encodeURIComponent(o.id)}`} style={{color:'var(--ink)', fontWeight:600}}>{o.id}</a> <span style={{color:'var(--ink-2)'}}>{o.cust || ''}</span></>}
+                      sub={<>Now: {LABEL[cur]}</>}
+                      actions={<>
+                        {next && next !== 'fulfilled' && <button className="btn btn-ghost btn-sm" disabled={!!quickBusy} onClick={() => setStage(o, next)}>{quickBusy === `stage-${o.id}-${next}` ? 'Saving…' : LABEL[next]}</button>}
+                        <button className="btn btn-sm" disabled={!!quickBusy} onClick={() => setStage(o, 'fulfilled')}>{quickBusy === `stage-${o.id}-fulfilled` ? 'Saving…' : 'Delivered'}</button>
+                      </>} />
+                  );
+                })}
+                {open.length > 10 && <div style={{fontSize:12, color:'var(--ink-3)', padding:'8px 0 0'}}>+{open.length - 10} more in Orders</div>}
+              </QuickPanel>
+            );
+          })()}
+
+          {/* Money owed: balance outstanding, overdue first. One click logs the
+              full balance as a payment (cash rounds to 5 cents). */}
+          {(() => {
+            const today = todayISODate();
+            const owing = (orders || []).map(o => {
+              const paid = (o.payments || []).reduce((t, p) => t + (Number(p.amount) || 0), 0);
+              return { o, owed: Math.round(((Number(o.total) || 0) - paid) * 100) / 100 };
+            }).filter(x => x.owed > 0.004 && !x.o.cancelled && !x.o.gratis && !x.o.refund && !(x.o.paymentPlan && x.o.paymentPlan.status === 'active'))
+              .sort((a, b) => (a.o.invoiceDueDate || '9999') .localeCompare(b.o.invoiceDueDate || '9999'));
+            const pay = (x, method) => quick(`pay-${x.o.id}-${method}`, 'order-paid', { id: x.o.id, method }, d => {
+              patchOrder(x.o.id, { payments: d.order.payments });
+              adminToast(`${x.o.id} paid in full (${method === 'Cash' ? 'cash' : 'bank transfer'}).`, 'success');
+            });
+            return (
+              <QuickPanel title="MONEY OWED" count={owing.length} empty="Nothing is owing.">
+                {owing.slice(0, 10).map(x => {
+                  const overdue = x.o.invoiceDueDate && x.o.invoiceDueDate < today;
+                  return (
+                    <QuickRow key={x.o.id}
+                      main={<><a href={`/orders?open=${encodeURIComponent(x.o.id)}`} style={{color:'var(--ink)', fontWeight:600}}>{x.o.id}</a> <span style={{color:'var(--ink-2)'}}>{x.o.cust || ''}</span> <span className="mono" style={{fontWeight:600}}>{fmtAUD(x.owed)}</span></>}
+                      sub={x.o.invoiceDueDate ? <span style={{color: overdue ? 'var(--rust)' : 'var(--ink-3)', fontWeight: overdue ? 600 : 400}}>{overdue ? 'Overdue, was due ' : 'Due '}{new Date(x.o.invoiceDueDate + 'T00:00:00').toLocaleDateString('en-AU', { day:'numeric', month:'short' })}</span> : 'No due date'}
+                      actions={<>
+                        <button className="btn btn-ghost btn-sm" disabled={!!quickBusy} onClick={() => pay(x, 'Bank Transfer')}>{quickBusy === `pay-${x.o.id}-Bank Transfer` ? 'Saving…' : 'Paid, bank'}</button>
+                        <button className="btn btn-ghost btn-sm" disabled={!!quickBusy} onClick={() => pay(x, 'Cash')}>{quickBusy === `pay-${x.o.id}-Cash` ? 'Saving…' : 'Paid, cash'}</button>
+                      </>} />
+                  );
+                })}
+                {owing.length > 10 && <div style={{fontSize:12, color:'var(--ink-3)', padding:'8px 0 0'}}>+{owing.length - 10} more in Orders</div>}
+              </QuickPanel>
+            );
+          })()}
+
           <div style={{background:'var(--dark)', color:'var(--paper)', padding:24}}>
             <span className="eyebrow" style={{color:'var(--ochre)'}}>BENCH LOAD · TODAY</span>
             {(() => {
@@ -1180,28 +1297,6 @@ function AdminOverview({ go }) {
             })()}
           </div>
 
-          <div style={{background:'var(--paper)', border:'1px solid var(--line)', padding:22}}>
-            <span className="eyebrow">LOW STOCK · REORDER</span>
-            <ul style={{listStyle:'none', padding:0, margin:'10px 0 0', display:'grid', gap:8, fontSize:13}}>
-              {lowStock.length === 0
-                ? <li style={{fontSize:13, color:'var(--ink-2)'}}>No low-stock items.</li>
-                : lowStock.map((p,i) => (
-                  <li key={i} style={{display:'flex', justifyContent:'space-between', padding:'6px 0', borderBottom:'1px solid var(--line)'}}>
-                    <span>{p.name}</span><span className="mono" style={{color:'var(--rust)'}}>{p._stock} left</span>
-                  </li>
-                ))
-              }
-            </ul>
-            {lowStock.length > 0 && (
-              <button className="btn btn-rust btn-sm" style={{marginTop:14, width:'100%', justifyContent:'center'}} onClick={() => {
-                const csv = ['Name,Stock\n', ...lowStock.map(p => `${p.name},${p._stock}\n`)].join('');
-                const a = document.createElement('a');
-                a.href = 'data:text/csv;charset=utf-8,' + encodeURIComponent(csv);
-                a.download = 'purchase-order.csv';
-                a.click();
-              }}>Generate PO <Icon name="chevronRight" size={11}/></button>
-            )}
-          </div>
         </div>
       </div>
     </div>
@@ -3632,7 +3727,7 @@ function AdminQuotes({ search, sessionInfo, siteUrl }) {
           { key:'items', label:'Items', w:'2fr', render:r => <span style={{fontSize:13}}>{(r.lineItems||[]).map(i=>i.description).filter(Boolean).join(', ') || r.description || r.summary || '-'}</span> },
           { key:'total', label:'Total', w:'90px', sort:r => Number(r.total ?? r.grandTotal) || 0, render:r => <span className="mono" style={{fontWeight:600}}>${(Number(r.total ?? r.grandTotal)||0).toLocaleString('en-AU',{minimumFractionDigits:2,maximumFractionDigits:2})}</span> },
           { key:'status', label:'Status', w:'110px', sort:r => r.status || 'new', render:r => <StatusPill value={r.status || 'new'} map={statusMap} /> },
-          { key:'date', label:'When', w:'110px', sort:r => { const d = r.createdAt ? new Date(r.createdAt) : null; return d ? d.getTime() : 0; }, render:r => <span className="mono" style={{fontSize:11, color:'var(--ink-2)'}}>{r.date || (r.createdAt ? new Date(r.createdAt).toLocaleDateString('en-AU',{day:'2-digit',month:'short',year:'numeric'}) : '-')}</span> },
+          { key:'date', label:'Created', w:'110px', sort:r => { const d = r.createdAt ? new Date(r.createdAt) : null; return d ? d.getTime() : 0; }, render:r => <span className="mono" style={{fontSize:11, color:'var(--ink-2)'}}>{r.createdAt ? new Date(r.createdAt).toLocaleDateString('en-AU',{day:'2-digit',month:'short',year:'numeric'}) : (r.date || '-')}</span> },
         ]}
         rows={visibleRows}
         onRowClick={openRow}
