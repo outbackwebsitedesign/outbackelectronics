@@ -14407,9 +14407,9 @@ async function runDuePaymentPlanCharges() {
     let dirty = false;
     for (let i = 0; i < orders.length; i++) {
       const order = orders[i];
-      // Plans on orders staff entered send no emails at all, to the customer or
-      // the shop (owner rule); only website orders get plan emails.
-      const mail = isWebsiteOrder(order) ? sendEmail : () => Promise.resolve(false);
+      // Plans on orders staff entered never email the customer (owner rule);
+      // only website orders do. Alerts to the shop's own address always go.
+      const mail = (m) => (isWebsiteOrder(order) || m.to === getNotifyEmail()) ? sendEmail(m) : Promise.resolve(false);
       const plan = order.paymentPlan;
       if (!plan || plan.status !== 'active') continue;
       const progress = paymentPlanProgress(order);
