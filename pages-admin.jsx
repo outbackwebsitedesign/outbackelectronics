@@ -1309,7 +1309,7 @@ function AdminOverview({ go }) {
 // unsaved-changes guard and beforeunload warning without the overlay/panel
 // styling, since this replaces the Orders list in place rather than floating
 // over it.
-function OrderPage({ title, dirty, onClose, footer, children, backLabel = 'Back', maxWidth = 860 }) {
+function OrderPage({ title, dirty, onClose, footer, actions, children, backLabel = 'Back', maxWidth = 860 }) {
   const confirmingRef = React.useRef(false);
   const dirtyRef = React.useRef(dirty);
   dirtyRef.current = dirty;
@@ -1349,6 +1349,11 @@ function OrderPage({ title, dirty, onClose, footer, children, backLabel = 'Back'
       <h2 style={{fontSize:22, fontWeight:600, margin:'0 0 20px'}}>{title}</h2>
       <div>{children}</div>
       {footer && <div style={{marginTop:24, padding:'14px 0', borderTop:'1px solid var(--line)'}}>{footer}</div>}
+      {actions && (
+        <div className="order-page-actions" style={{position:'sticky', bottom:0, zIndex:150, display:'flex', justifyContent:'flex-end', gap:8, padding:'10px 0', marginTop:footer ? 0 : 24, background:'var(--bg)', borderTop:'1px solid var(--line)', boxShadow:'0 -6px 12px rgba(15,13,10,0.06)'}}>
+          {actions}
+        </div>
+      )}
     </div>
   );
 }
@@ -2036,59 +2041,63 @@ function OrderDrawer({ edit, expenses, expensesLoaded = false, customers, servic
             </div>
           : <span/>
         }
-        <div className="row-flex" style={{gap:8}}>
-          <button className="btn btn-ghost btn-sm" onClick={onClose}>Cancel</button>
-          <button className="btn btn-sm" onClick={async () => {
-            if (form.email && !isValidEmail(form.email)) { adminToast('Customer email looks invalid, please check it.'); return; }
-            if (form.phone && !isValidPhone(form.phone)) { adminToast('Phone number looks invalid, please check it.'); return; }
-            if (Number(form.total) < 0) { adminToast('Order total cannot be negative.'); return; }
-            const blankLineItem = (form.lineItems || []).find(li => !isAutoPartLine(li) && li.description && (li.amount === '' || li.amount === null || li.amount === undefined || Number.isNaN(Number(li.amount))));
-            if (blankLineItem) { adminToast(`"${blankLineItem.description}" has no price set, confirm it before saving, or it'll bill as $0.`); return; }
-            const payload = { ...form, _originalId: edit.id || form.id, _isNew: !edit.id };
-            const r = await fetch('/api/admin/orders/save', { method:'POST', headers:postHeaders(), credentials:'include', body: JSON.stringify(payload) }).catch(()=>null);
-            if (r && r.ok) {
-              const d = await r.json();
-              if (d.error) { adminToast(d.message || 'Save failed'); return; }
-              const savedItem = d.item || form;
-              if (!edit.id && savedItem.id && savedItem.id !== payload.id) {
-                adminToast(`Order number ${payload.id} was just taken, assigned ${savedItem.id} instead.`);
-              }
-              savedSnapRef.current = JSON.stringify(savedItem);
-              // If this order was placed against a brand-new customer (no existing
-              // record picked or matched), create that customer record now so they
-              // immediately appear in the Customers list rather than waiting on backfill.
-              if (!selectedCustomerId && form.cust && form.cust.trim() && !findCustomerMatch(form)) {
-                const custPayload = { name: form.cust.trim(), email: form.email || '', phone: form.phone || '', loc: form.loc || '', shippingAddress: form.shippingAddress || '' };
-                const cr = await fetch('/api/admin/customers/save', { method:'POST', headers:postHeaders(), credentials:'include', body: JSON.stringify(custPayload) }).catch(()=>null);
-                if (cr && cr.ok) {
-                  const cd = await cr.json();
-                  if (cd.item) onCustomerCreated?.(cd.item);
+      </div>}
+      // Cancel and Save live in their own bar pinned to the bottom of the screen,
+      // so they are always visible however long the order is, on any screen.
+      actions={
+          <div className="row-flex" style={{gap:8}}>
+            <button className="btn btn-ghost btn-sm" onClick={onClose}>Cancel</button>
+            <button className="btn btn-sm" onClick={async () => {
+              if (form.email && !isValidEmail(form.email)) { adminToast('Customer email looks invalid, please check it.'); return; }
+              if (form.phone && !isValidPhone(form.phone)) { adminToast('Phone number looks invalid, please check it.'); return; }
+              if (Number(form.total) < 0) { adminToast('Order total cannot be negative.'); return; }
+              const blankLineItem = (form.lineItems || []).find(li => !isAutoPartLine(li) && li.description && (li.amount === '' || li.amount === null || li.amount === undefined || Number.isNaN(Number(li.amount))));
+              if (blankLineItem) { adminToast(`"${blankLineItem.description}" has no price set, confirm it before saving, or it'll bill as $0.`); return; }
+              const payload = { ...form, _originalId: edit.id || form.id, _isNew: !edit.id };
+              const r = await fetch('/api/admin/orders/save', { method:'POST', headers:postHeaders(), credentials:'include', body: JSON.stringify(payload) }).catch(()=>null);
+              if (r && r.ok) {
+                const d = await r.json();
+                if (d.error) { adminToast(d.message || 'Save failed'); return; }
+                const savedItem = d.item || form;
+                if (!edit.id && savedItem.id && savedItem.id !== payload.id) {
+                  adminToast(`Order number ${payload.id} was just taken, assigned ${savedItem.id} instead.`);
                 }
-              } else if (selectedCustomerId) {
-                // Keep the existing customer record in sync so their next order
-                // doesn't need this retyped, e.g. a shipping address added or
-                // corrected on this order should stick to the customer, not just
-                // this one order.
-                const existing = (customers || []).find(c => c.id === selectedCustomerId);
-                if (existing) {
-                  const changed = ['loc','phone','email','shippingAddress'].some(k => (form[k] || '') !== (existing[k] || ''));
-                  if (changed) {
-                    const cr = await fetch('/api/admin/customers/save', { method:'POST', headers:postHeaders(), credentials:'include',
-                      body: JSON.stringify({ ...existing, loc: form.loc || existing.loc || '', phone: form.phone || existing.phone || '', email: form.email || existing.email || '', shippingAddress: form.shippingAddress || existing.shippingAddress || '' }) }).catch(()=>null);
-                    if (cr && cr.ok) {
-                      const cd = await cr.json();
-                      if (cd.item) onCustomerCreated?.(cd.item);
+                savedSnapRef.current = JSON.stringify(savedItem);
+                // If this order was placed against a brand-new customer (no existing
+                // record picked or matched), create that customer record now so they
+                // immediately appear in the Customers list rather than waiting on backfill.
+                if (!selectedCustomerId && form.cust && form.cust.trim() && !findCustomerMatch(form)) {
+                  const custPayload = { name: form.cust.trim(), email: form.email || '', phone: form.phone || '', loc: form.loc || '', shippingAddress: form.shippingAddress || '' };
+                  const cr = await fetch('/api/admin/customers/save', { method:'POST', headers:postHeaders(), credentials:'include', body: JSON.stringify(custPayload) }).catch(()=>null);
+                  if (cr && cr.ok) {
+                    const cd = await cr.json();
+                    if (cd.item) onCustomerCreated?.(cd.item);
+                  }
+                } else if (selectedCustomerId) {
+                  // Keep the existing customer record in sync so their next order
+                  // doesn't need this retyped, e.g. a shipping address added or
+                  // corrected on this order should stick to the customer, not just
+                  // this one order.
+                  const existing = (customers || []).find(c => c.id === selectedCustomerId);
+                  if (existing) {
+                    const changed = ['loc','phone','email','shippingAddress'].some(k => (form[k] || '') !== (existing[k] || ''));
+                    if (changed) {
+                      const cr = await fetch('/api/admin/customers/save', { method:'POST', headers:postHeaders(), credentials:'include',
+                        body: JSON.stringify({ ...existing, loc: form.loc || existing.loc || '', phone: form.phone || existing.phone || '', email: form.email || existing.email || '', shippingAddress: form.shippingAddress || existing.shippingAddress || '' }) }).catch(()=>null);
+                      if (cr && cr.ok) {
+                        const cd = await cr.json();
+                        if (cd.item) onCustomerCreated?.(cd.item);
+                      }
                     }
                   }
                 }
+                onSave(savedItem, !edit.id);
+              } else {
+                adminToast('Save failed, changes not persisted. Please try again.');
               }
-              onSave(savedItem, !edit.id);
-            } else {
-              adminToast('Save failed, changes not persisted. Please try again.');
-            }
-          }}>{edit.id ? 'Save' : 'Create order'}</button>
-        </div>
-      </div>}
+            }}>{edit.id ? 'Save' : 'Create order'}</button>
+          </div>
+      }
     >
       {/* Two columns on wide screens: the order itself on the left; fulfilment,
           totals, expenses, payments and updates on the right. One column on
