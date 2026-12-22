@@ -706,10 +706,11 @@ function AdminSidebar({ section, setSection, onSignOut, role, username }) {
         .plan-row { grid-template-columns: 110px minmax(120px, 1fr) minmax(150px, 1.4fr) 160px auto; }
         .refund-row { grid-template-columns: minmax(0, 1fr) 130px auto; }
         .update-row { grid-template-columns: 170px minmax(0, 1fr) auto; }
+        .purchase-later-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) auto; }
         @media (max-width: 760px) {
           .pay-row, .plan-row { grid-template-columns: 1fr 1fr; }
           .pay-row > .btn, .plan-row > .btn { grid-column: 1 / -1; }
-          .update-row, .refund-row { grid-template-columns: 1fr; }
+          .update-row, .refund-row, .purchase-later-row { grid-template-columns: 1fr; }
         }
         @media (max-width: 768px) {
           .admin-sidebar { position: fixed !important; top: 0 !important; left: 0 !important; height: 100vh !important; z-index: 260; transform: translateX(-100%); transition: transform 220ms ease; }
@@ -14435,7 +14436,7 @@ function AdminPurchaseDeclarations({ sessionInfo = {} }) {
   const [busy, setBusy] = useState(false);
   const [search, setSearch] = useState('');
   const [signKey, setSignKey] = useState(0);
-  const [laterEntry, setLaterEntry] = useState({ itemId: '', serial: '' });
+  const [laterEntry, setLaterEntry] = useState({ itemId: '', model: '', serial: '' });
   const snapRef = React.useRef('');
   const signs = useSignStatuses('purchase', `${signKey}:${(items || []).length}`);
   const isManager = (ROLE_LEVELS[sessionInfo.role] ?? 0) >= ROLE_LEVELS.manager;
@@ -14452,7 +14453,7 @@ function AdminPurchaseDeclarations({ sessionInfo = {} }) {
   const newItem = () => ({ id: 'it-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), description: '', qty: 1, serial: '', condition: '' });
   const open = (d) => {
     const e = d ? JSON.parse(JSON.stringify(d)) : { sellerName:'', sellerBusiness:'', sellerAbn:'', sellerAddress:'', sellerPhone:'', sellerEmail:'', idType:'', idNumber:'', purchaseDate: todayISODate(), totalPaid:'', paymentMethod:'', source:'', items:[newItem()], internalNotes:'' };
-    snapRef.current = JSON.stringify(e); setEdit(e); setLaterEntry({ itemId: (e.items[0] || {}).id || '', serial: '' });
+    snapRef.current = JSON.stringify(e); setEdit(e); setLaterEntry({ itemId: (e.items[0] || {}).id || '', model: '', serial: '' });
   };
   const save = async () => {
     setBusy(true);
@@ -14477,18 +14478,18 @@ function AdminPurchaseDeclarations({ sessionInfo = {} }) {
     setItems(list => (list || []).filter(x => x.id !== f.id)); setEdit(null);
   };
   const addLater = async () => {
-    if (!laterEntry.itemId || !laterEntry.serial.trim()) { adminToast('Pick the item and enter the serial or IMEI.'); return; }
+    if (!laterEntry.itemId || (!laterEntry.serial.trim() && !laterEntry.model.trim())) { adminToast('Pick the item, then enter the model, the serial or IMEI, or both.'); return; }
     const r = await fetch('/api/admin/purchase-declarations/add-identifier', { method:'POST', headers:postHeaders(), credentials:'include', body: JSON.stringify({ id: f.id, ...laterEntry }) }).catch(() => null);
     const d = r ? await r.json().catch(() => ({})) : {};
     if (!r || !r.ok) { adminToast(d.message || 'Could not record it.'); return; }
     const merged = { ...f, laterIdentifiers: d.item.laterIdentifiers };
     snapRef.current = JSON.stringify(merged); setEdit(merged);
     setItems(list => (list || []).map(x => x.id === d.item.id ? d.item : x));
-    setLaterEntry(v => ({ ...v, serial: '' }));
+    setLaterEntry(v => ({ ...v, model: '', serial: '' }));
   };
 
   const q = search.trim().toLowerCase();
-  const visible = (items || []).filter(d => !q || [d.id, d.sellerName, d.sellerBusiness, ...(d.items || []).map(i => `${i.description} ${i.serial}`), ...(d.laterIdentifiers || []).map(l => l.serial)].join(' ').toLowerCase().includes(q));
+  const visible = (items || []).filter(d => !q || [d.id, d.sellerName, d.sellerBusiness, ...(d.items || []).map(i => `${i.description} ${i.serial}`), ...(d.laterIdentifiers || []).map(l => `${l.model || ''} ${l.serial || ''}`)].join(' ').toLowerCase().includes(q));
   const lock = signed ? { disabled: true, title: 'Locked: the seller has signed this declaration' } : {};
 
   return (
@@ -14523,7 +14524,7 @@ function AdminPurchaseDeclarations({ sessionInfo = {} }) {
             </div>
           </div>}>
           <div style={{display:'grid', gap:14}}>
-            {signed && <div className="notice" style={{fontSize:12.5}}>The seller has signed, so this declaration is locked. You can still record serials found later (below) and edit the internal notes.</div>}
+            {signed && <div className="notice" style={{fontSize:12.5}}>The seller has signed, so their details and the purchase details are locked. You can still change the item list (for example, replace an "assorted box" line with what was in it), record device details found later, and edit the internal notes. The list as the seller signed it is kept and printed too.</div>}
             {f.id && <CustomerSigning kind="purchase" id={f.id} customerName={f.sellerName} phone={f.sellerPhone} email={f.sellerEmail} dirty={dirty} isManager={isManager} onChange={() => setSignKey(k => k + 1)} />}
 
             <div className="eyebrow">Seller</div>
@@ -14556,33 +14557,35 @@ function AdminPurchaseDeclarations({ sessionInfo = {} }) {
             <div style={{fontSize:12, color:'var(--ink-3)', marginTop:-8}}>Leave Serial / IMEI blank if it isn't known yet. It prints as "Not known at purchase".</div>
             {(f.items || []).map((it, i) => (
               <div key={it.id} style={{display:'grid', gridTemplateColumns:'minmax(0,1fr) 64px', gap:8, padding:10, border:'1px solid var(--line)', background:'var(--paper)'}}>
-                <input className="input" placeholder={`Item ${i + 1}, e.g. iPhone 11, faulty, no back glass`} value={it.description} onChange={e => setItem(it.id, 'description', e.target.value)} {...lock}/>
-                <input className="input" type="number" min="1" title="Quantity" value={it.qty} onChange={e => setItem(it.id, 'qty', Math.max(1, parseInt(e.target.value) || 1))} {...lock}/>
-                <input className="input" placeholder="Serial / IMEI (blank if unknown)" value={it.serial} onChange={e => setItem(it.id, 'serial', e.target.value)} {...lock}/>
-                {!signed && (f.items || []).length > 1
+                <input className="input" placeholder={`Item ${i + 1}, e.g. iPhone 11, faulty, no back glass`} value={it.description} onChange={e => setItem(it.id, 'description', e.target.value)}/>
+                <input className="input" type="number" min="1" title="Quantity" value={it.qty} onChange={e => setItem(it.id, 'qty', Math.max(1, parseInt(e.target.value) || 1))}/>
+                <input className="input" placeholder="Serial / IMEI (blank if unknown)" value={it.serial} onChange={e => setItem(it.id, 'serial', e.target.value)}/>
+                {(f.items || []).length > 1
                   ? <button className="btn btn-ghost btn-sm" style={{color:'var(--rust)'}} onClick={() => setEdit(e => ({ ...e, items: e.items.filter(x => x.id !== it.id) }))}>Remove</button>
                   : <span/>}
-                <input className="input" style={{gridColumn:'1 / -1'}} placeholder="Condition, e.g. cracked screen, powers on, untested" value={it.condition} onChange={e => setItem(it.id, 'condition', e.target.value)} {...lock}/>
+                <input className="input" style={{gridColumn:'1 / -1'}} placeholder="Condition, e.g. cracked screen, powers on, untested" value={it.condition} onChange={e => setItem(it.id, 'condition', e.target.value)}/>
               </div>
             ))}
-            {!signed && <button className="btn btn-ghost btn-sm" style={{justifySelf:'start'}} onClick={() => setEdit(e => ({ ...e, items: [...(e.items || []), newItem()] }))}>+ Add item</button>}
+            <button className="btn btn-ghost btn-sm" style={{justifySelf:'start'}} onClick={() => setEdit(e => ({ ...e, items: [...(e.items || []), newItem()] }))}>+ Add item</button>
+            {signed && f.itemsEditedAt && <div style={{fontSize:12, color:'var(--ink-3)'}}>Item list changed after signing, last on {fmt(f.itemsEditedAt)}{f.itemsEditedBy ? ` by ${f.itemsEditedBy}` : ''}. The printed declaration shows both lists.</div>}
 
             {f.id && (
               <div className="card-paper" style={{padding:14}}>
-                <div style={{fontWeight:600, fontSize:13, marginBottom:4}}>Serials / IMEIs found later</div>
-                <div style={{fontSize:12, color:'var(--ink-2)', marginBottom:8}}>Record identifiers as you work through the batch. Each is dated and shown on the declaration under the items, without changing what the seller signed.</div>
+                <div style={{fontWeight:600, fontSize:13, marginBottom:4}}>Device details found later</div>
+                <div style={{fontSize:12, color:'var(--ink-2)', marginBottom:8}}>As you work through the batch, record each device's model and serial or IMEI against the item it came from. Each entry is dated and printed under the items, without changing what the seller signed.</div>
                 {(f.laterIdentifiers || []).map((l, i) => (
                   <div key={i} style={{display:'flex', justifyContent:'space-between', gap:10, fontSize:13, padding:'5px 0', borderTop:'1px solid var(--line)'}}>
-                    <span>{l.description}: <strong className="mono">{l.serial}</strong></span>
+                    <span><span style={{color:'var(--ink-3)'}}>{l.description}:</span> {l.model && <strong>{l.model}</strong>}{l.model && l.serial ? ' · ' : ''}{l.serial && <span className="mono">{l.serial}</span>}</span>
                     <span className="mono" style={{fontSize:11, color:'var(--ink-3)', whiteSpace:'nowrap'}}>{fmt(l.recordedAt)}{l.recordedBy ? ` · ${l.recordedBy}` : ''}</span>
                   </div>
                 ))}
-                <div className="inline-form-row" style={{gridTemplateColumns:'minmax(0,1fr) minmax(0,1fr) auto', marginTop:8}}>
-                  <label className="field" style={{margin:0}}><span className="label">Item</span>
+                <div className="inline-form-row purchase-later-row" style={{marginTop:8}}>
+                  <label className="field" style={{margin:0}}><span className="label">From item</span>
                     <select className="select" value={laterEntry.itemId} onChange={e => setLaterEntry(v => ({ ...v, itemId: e.target.value }))}>
                       {(f.items || []).map((it, i) => <option key={it.id} value={it.id}>{i + 1}. {it.description}</option>)}
                     </select>
                   </label>
+                  <label className="field" style={{margin:0}}><span className="label">Model</span><input className="input" placeholder="e.g. Galaxy S10 SM-G973F" value={laterEntry.model} onChange={e => setLaterEntry(v => ({ ...v, model: e.target.value }))}/></label>
                   <label className="field" style={{margin:0}}><span className="label">Serial / IMEI</span><input className="input" value={laterEntry.serial} onChange={e => setLaterEntry(v => ({ ...v, serial: e.target.value }))}/></label>
                   <button className="btn btn-sm" disabled={dirty} title={dirty ? 'Save your changes first' : ''} onClick={addLater}>Record</button>
                 </div>

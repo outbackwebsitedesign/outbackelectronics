@@ -1444,7 +1444,9 @@ async function savedDocPdf(kind, id) {
     const decl = readPurchaseDecls().find(d => d.id === id);
     if (!decl) return null;
     const sigPath = staffSignaturePath(decl.staffId);
-    return { buffer: await buildPurchaseDeclPdf(decl, shop, sigPath ? await signatureForPdf(sigPath) : null, cs), filename: `purchase-declaration-${decl.id}.pdf` };
+    const signedReq = currentSignRequest('purchase', id);
+    const signedItems = signedReq && signedReq.signedAt && signedReq.docSnapshot ? (signedReq.docSnapshot.items || []) : null;
+    return { buffer: await buildPurchaseDeclPdf(decl, shop, sigPath ? await signatureForPdf(sigPath) : null, cs, signedItems), filename: `purchase-declaration-${decl.id}.pdf` };
   }
   return null;
 }
@@ -5893,7 +5895,7 @@ function buildDeviceLoanPdf(loan, shop, sigImage, custSig = null) {
 // carry a large watermark so they can never pass for an issued one.
 // The printed second-hand purchase declaration. It runs to as many pages as
 // the item list needs; the declaration and both signatures stay together.
-function buildPurchaseDeclPdf(decl, shop, staffSig, sellerSig = null) {
+function buildPurchaseDeclPdf(decl, shop, staffSig, sellerSig = null, signedItems = null) {
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({ size: 'A4', margin: 50, bufferPages: true });
     const chunks = [];
@@ -5964,8 +5966,16 @@ function buildPurchaseDeclPdf(decl, shop, staffSig, sellerSig = null) {
       y = doc.y + 8;
     }
 
-    // Items table, continuing over pages with its header repeated
+    // Items table, continuing over pages with its header repeated. When the
+    // list was changed after the seller signed, the current list is shown and
+    // the list as signed follows it, so both are on record.
+    const itemsKey = list => JSON.stringify((list || []).map(it => [it.description, it.qty, it.serial, it.condition]));
+    const changedSinceSigning = Array.isArray(signedItems) && itemsKey(signedItems) !== itemsKey(decl.items);
     y = title('Items Purchased', y + 2);
+    if (changedSinceSigning) {
+      doc.font('Helvetica').fontSize(8.3).fillColor('#5c5348').text(`Updated by ${us}${decl.itemsEditedAt ? ` on ${fmtDate(decl.itemsEditedAt)}` : ''}${decl.itemsEditedBy ? ` (${decl.itemsEditedBy})` : ''} after the seller signed, to record what the batch actually contained. The list the seller signed is shown further below.`, 50, y, { width: 495 });
+      y = doc.y + 5;
+    }
     const COL = { n: 50, desc: 72, qty: 290, serial: 322, cond: 452 };
     const W = { n: 20, desc: 212, qty: 28, serial: 126, cond: 93 };
     const head = () => {
@@ -5976,8 +5986,7 @@ function buildPurchaseDeclPdf(decl, shop, staffSig, sellerSig = null) {
         .text('CONDITION', COL.cond, y + 4.5, { width: W.cond });
       y += 19;
     };
-    head();
-    (decl.items || []).forEach((it, i) => {
+    const drawItems = (list) => { head(); (list || []).forEach((it, i) => {
       const serial = it.serial || 'Not known at purchase';
       doc.font('Helvetica').fontSize(8.6);
       const h = Math.max(doc.heightOfString(it.description, { width: W.desc }), doc.heightOfString(serial, { width: W.serial }), doc.heightOfString(it.condition || '-', { width: W.cond })) + 6;
@@ -5989,19 +5998,27 @@ function buildPurchaseDeclPdf(decl, shop, staffSig, sellerSig = null) {
       doc.font('Helvetica').fillColor('#222').text(it.condition || '-', COL.cond, y, { width: W.cond });
       y += h;
       doc.moveTo(50, y - 3).lineTo(545, y - 3).strokeColor('#eee').lineWidth(0.5).stroke();
-    });
-    y += 6;
+    }); y += 6; };
+    drawItems(decl.items);
+    if (changedSinceSigning) {
+      if (y + 60 > pageBottom) { doc.addPage(); y = 50; }
+      y = title('Items As Listed When The Seller Signed', y);
+      doc.font('Helvetica').fontSize(8.3).fillColor('#5c5348').text(`The list exactly as it stood when the seller signed${sellerSig ? ` on ${fmtDate(sellerSig.signedAt)}` : ''}. The declaration below covers every item in this batch.`, 50, y, { width: 495 });
+      y = doc.y + 5;
+      drawItems(signedItems);
+    }
 
     // Identifiers recorded after the seller signed, kept apart so the signed
     // declaration itself is never altered.
     const later = Array.isArray(decl.laterIdentifiers) ? decl.laterIdentifiers : [];
     if (later.length) {
       if (y + 40 > pageBottom) { doc.addPage(); y = 50; }
-      y = title('Identifiers Recorded After Purchase', y);
-      doc.font('Helvetica').fontSize(8.3).fillColor('#5c5348').text(`Serial numbers and IMEIs found by ${us} while inspecting the items above. Each is dated when recorded.`, 50, y, { width: 495 });
+      y = title('Device Details Recorded After Purchase', y);
+      doc.font('Helvetica').fontSize(8.3).fillColor('#5c5348').text(`Models, serial numbers and IMEIs identified by ${us} while inspecting the items above. Each is dated when recorded.`, 50, y, { width: 495 });
       y = doc.y + 4;
       for (const li of later) {
-        const line = `${li.description || 'Item'}:  ${li.serial}`;
+        const found = [li.model, li.serial && `Serial / IMEI ${li.serial}`].filter(Boolean).join('   ·   ');
+        const line = `From item "${li.description || 'Item'}":  ${found}`;
         const when = `${fmtDate(li.recordedAt)}${li.recordedBy ? `, ${li.recordedBy}` : ''}`;
         doc.font('Helvetica').fontSize(8.6);
         const h = doc.heightOfString(line, { width: 360 }) + 5;
@@ -9683,10 +9700,19 @@ const adminServer = http.createServer(async (req, res) => {
       if (body.id && !existing) return { status: 404, error: 'not_found', message: 'That declaration no longer exists.' };
       let decl;
       if (existing) {
-        // Once the seller has signed, what they signed never changes: only the
-        // internal notes can. Serials found later go in laterIdentifiers.
+        // Once the seller has signed, their details, the purchase details and
+        // the declaration are locked. The item list can still be corrected
+        // (e.g. an "assorted box" itemised into what was really in it); the
+        // list as signed stays in the signature record and is printed too.
         const signed = signRequestStatus(currentSignRequest('purchase', existing.id)) === 'signed';
-        decl = signed ? { ...existing, internalNotes: clean.internalNotes } : { ...existing, ...clean };
+        if (signed) {
+          const itemsKey = list => JSON.stringify((list || []).map(it => [it.description, it.qty, it.serial, it.condition]));
+          const itemsChanged = itemsKey(clean.items) !== itemsKey(existing.items);
+          decl = { ...existing, internalNotes: clean.internalNotes, items: clean.items };
+          if (itemsChanged) { decl.itemsEditedAt = new Date().toISOString(); decl.itemsEditedBy = session.username; }
+        } else {
+          decl = { ...existing, ...clean };
+        }
         decl.updatedAt = new Date().toISOString();
         list[list.indexOf(existing)] = decl;
       } else {
@@ -9704,19 +9730,20 @@ const adminServer = http.createServer(async (req, res) => {
     const session = requireRole(req, res, 'technician'); if (!session) return;
     let body; try { body = await readJson(req); } catch { return json(res, 400, { error: 'invalid_json' }); }
     const serial = String(body.serial || '').trim().slice(0, 200);
-    if (!serial) return json(res, 422, { error: 'serial_required', message: 'Enter the serial number or IMEI.' });
+    const model = String(body.model || '').trim().slice(0, 200);
+    if (!serial && !model) return json(res, 422, { error: 'details_required', message: 'Enter the model, the serial number or IMEI, or both.' });
     const result = await withFileLock(PURCHASE_DECLS_LOCK, async () => {
       const list = readPurchaseDecls();
       const decl = list.find(d => d.id === body.id);
       if (!decl) return { status: 404, error: 'not_found', message: 'That declaration no longer exists.' };
       const item = (decl.items || []).find(it => it.id === body.itemId);
       if (!item) return { status: 422, error: 'item_required', message: 'Pick which item it belongs to.' };
-      decl.laterIdentifiers = [...(decl.laterIdentifiers || []), { itemId: item.id, description: item.description, serial, recordedAt: new Date().toISOString(), recordedBy: session.username }];
+      decl.laterIdentifiers = [...(decl.laterIdentifiers || []), { itemId: item.id, description: item.description, model, serial, recordedAt: new Date().toISOString(), recordedBy: session.username }];
       writePurchaseDecls(list);
       return { decl };
     });
     if (result.error) return json(res, result.status, { error: result.error, message: result.message });
-    auditAdminAction({ req, session, action: 'purchase-declaration.add-identifier', result: { status: 'ok', changed: { id: body.id, serial } } });
+    auditAdminAction({ req, session, action: 'purchase-declaration.add-identifier', result: { status: 'ok', changed: { id: body.id, model, serial } } });
     return json(res, 200, { ok: true, item: result.decl });
   }
   if (req.method === 'POST' && url.pathname === '/api/admin/purchase-declarations/delete') {
