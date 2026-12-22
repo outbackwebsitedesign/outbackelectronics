@@ -138,6 +138,7 @@ const SAFETY_NOTICES_DB_PATH = path.join(__dirname, 'safety-notices.db');
 const CUSTOMER_SIGS_DB_PATH = path.join(__dirname, 'customer-signatures.db');
 const DEVICE_LOANS_DB_PATH = path.join(__dirname, 'device-loans.db');
 const DEVICE_CERTS_DB_PATH = path.join(__dirname, 'device-certificates.db');
+const PURCHASE_DECLS_DB_PATH = path.join(__dirname, 'purchase-declarations.db');
 // PC builder: the parts library and saved builds share one file, they are only
 // ever read and written together by the admin PC Builder section.
 const PC_BUILDER_DB_PATH = path.join(__dirname, 'pc-builder.db');
@@ -1362,6 +1363,7 @@ const SIGN_KINDS = {
   cert: { label: 'Device security certificate', agree: 'I acknowledge that I have received this certificate and the advice in it.' },
   loan: { label: 'Loan agreement', agree: 'I have read this loan agreement, including the condition recorded in it, and agree to its terms.' },
   ddn:  { label: 'Dangerous device notice', agree: 'I have read this notice and understand the risks described in it.' },
+  purchase: { label: 'Second-hand purchase declaration', agree: 'I have read this declaration and confirm that everything in it is true and correct.' },
 };
 function readCustomerSigs() {
   try { const p = JSON.parse(cachedReadFile(CUSTOMER_SIGS_DB_PATH)); return Array.isArray(p.requests) ? p.requests : []; } catch { return []; }
@@ -1372,12 +1374,15 @@ function signDocFor(kind, id) {
   if (kind === 'cert') return readDeviceCerts().find(c => c.id === id) || null;
   if (kind === 'loan') return readDeviceLoans().loans.find(l => l.id === id) || null;
   if (kind === 'ddn') return readSafetyNotices().find(n => n.id === id) || null;
+  if (kind === 'purchase') return readPurchaseDecls().find(d => d.id === id) || null;
   return null;
 }
 // Why a document cannot be sent for signing yet, or '' when it can.
 function signDocProblem(kind, doc) {
   if (!doc) return 'Save the document first.';
   if (kind === 'cert' && doc.status !== 'issued') return doc.status === 'void' ? 'This certificate is void.' : 'Issue the certificate first.';
+  if (kind === 'purchase' && !(doc.items || []).length) return 'Add at least one item first.';
+  if (kind === 'purchase' && !doc.sellerName) return "Add the seller's name first.";
   return '';
 }
 // The current request for a document: the newest one not cancelled.
@@ -1435,6 +1440,12 @@ async function savedDocPdf(kind, id) {
     if (!notice) return null;
     return { buffer: await buildSafetyNoticePdf(notice, shop, await signatureForPdf(staffSignaturePath(notice.signedByStaffId)), cs), filename: `dangerous-device-notice-${notice.id}.pdf` };
   }
+  if (kind === 'purchase') {
+    const decl = readPurchaseDecls().find(d => d.id === id);
+    if (!decl) return null;
+    const sigPath = staffSignaturePath(decl.staffId);
+    return { buffer: await buildPurchaseDeclPdf(decl, shop, sigPath ? await signatureForPdf(sigPath) : null, cs), filename: `purchase-declaration-${decl.id}.pdf` };
+  }
   return null;
 }
 // Finds a live request by its link token, or null.
@@ -1442,6 +1453,43 @@ function signRequestByToken(token) {
   const t = String(token || '');
   if (!/^[A-Za-z0-9_-]{32}$/.test(t)) return null;
   return readCustomerSigs().find(r => r.token === t && !r.revokedAt) || null;
+}
+
+// Second-hand purchase declarations: the seller of a batch of used electronics
+// (often bought for refurbishment or parts, with serials/IMEIs unknown at the
+// time) declares they own the goods and have the right to sell them, and signs
+// from a private link like the other documents. Identifiers found while
+// working through the batch are recorded against the declaration afterwards,
+// dated, without changing what the seller signed.
+const PURCHASE_DECLS_LOCK = 'purchase-declarations';
+const PURCHASE_ID_TYPES = ['Driver licence', 'Passport', 'Proof of age card', 'Other photo ID', 'Not sighted'];
+function readPurchaseDecls() {
+  try { const p = JSON.parse(cachedReadFile(PURCHASE_DECLS_DB_PATH)); return Array.isArray(p.declarations) ? p.declarations : []; } catch { return []; }
+}
+function writePurchaseDecls(declarations) { atomicWriteFile(PURCHASE_DECLS_DB_PATH, JSON.stringify({ declarations }, null, 2)); }
+function nextPurchaseDeclId(list) {
+  const maxN = list.reduce((max, r) => { const m = String(r.id || '').match(/^PD-(\d+)$/); return m ? Math.max(max, parseInt(m[1])) : max; }, 0);
+  return `PD-${String(maxN + 1).padStart(4, '0')}`;
+}
+// Cleans a declaration from the admin form into the stored shape.
+function cleanPurchaseDecl(body) {
+  const str = (v, max = 200) => String(v ?? '').trim().slice(0, max);
+  const items = (Array.isArray(body.items) ? body.items : []).map((it, i) => ({
+    id: str(it.id, 40) || `it-${Date.now().toString(36)}-${i}`,
+    description: str(it.description, 300),
+    qty: Math.max(1, Math.min(9999, parseInt(it.qty) || 1)),
+    serial: str(it.serial, 500),
+    condition: str(it.condition, 200),
+  })).filter(it => it.description);
+  return {
+    sellerName: str(body.sellerName, 120), sellerBusiness: str(body.sellerBusiness, 160), sellerAbn: str(body.sellerAbn, 20),
+    sellerAddress: str(body.sellerAddress, 300), sellerPhone: str(body.sellerPhone, 40), sellerEmail: str(body.sellerEmail, 200),
+    idType: PURCHASE_ID_TYPES.includes(body.idType) ? body.idType : '', idNumber: str(body.idNumber, 60),
+    purchaseDate: /^\d{4}-\d{2}-\d{2}$/.test(String(body.purchaseDate || '')) ? body.purchaseDate : ymd(new Date()),
+    totalPaid: body.totalPaid === '' || body.totalPaid == null ? '' : Math.max(0, Math.round((Number(body.totalPaid) || 0) * 100) / 100),
+    paymentMethod: str(body.paymentMethod, 60), source: str(body.source, 600),
+    items, internalNotes: str(body.internalNotes, 2000),
+  };
 }
 
 function readReviews() {
@@ -5843,6 +5891,186 @@ function buildDeviceLoanPdf(loan, shop, sigImage, custSig = null) {
 
 // The printed certificate, normally one page. Drafts and voided certificates
 // carry a large watermark so they can never pass for an issued one.
+// The printed second-hand purchase declaration. It runs to as many pages as
+// the item list needs; the declaration and both signatures stay together.
+function buildPurchaseDeclPdf(decl, shop, staffSig, sellerSig = null) {
+  return new Promise((resolve, reject) => {
+    const doc = new PDFDocument({ size: 'A4', margin: 50, bufferPages: true });
+    const chunks = [];
+    doc.on('data', c => chunks.push(c));
+    doc.on('end', () => resolve(Buffer.concat(chunks)));
+    doc.on('error', reject);
+
+    const RUST = '#b5451b';
+    const pageBottom = doc.page.height - 50;
+    const shopName = String(shop.tradingName || '').trim();
+    const us = shopName || 'the buyer';
+    const shopAddress = [shop.streetAddress, shop.suburb, shop.state, shop.postcode].filter(Boolean).join(' ');
+    const logoPath = path.join(__dirname, 'assets', 'logo.png');
+    const hasLogo = fs.existsSync(logoPath);
+    const fmtDate = (v) => new Date(/^\d{4}-\d{2}-\d{2}$/.test(String(v)) ? v + 'T00:00:00' : v).toLocaleDateString('en-AU', { day: '2-digit', month: 'short', year: 'numeric' });
+    const money = (n) => `$${(Number(n) || 0).toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+    // Header band
+    doc.rect(0, 0, doc.page.width, 92).fill(RUST);
+    if (hasLogo) { try { doc.image(logoPath, 50, 20, { width: 62 }); } catch {} }
+    doc.fillColor('#fff').font('Helvetica-Bold').fontSize(17).text(shopName, hasLogo ? 124 : 50, 24, { width: 200, height: 22, ellipsis: true });
+    doc.font('Helvetica').fontSize(9).fillColor('#fde6d6')
+      .text(shopAddress, hasLogo ? 124 : 50, 48, { width: 220 })
+      .text([shop.phone, shop.email].filter(Boolean).join('  ·  '), hasLogo ? 124 : 50, 61, { width: 220 })
+      .text(shop.abn ? `ABN ${shop.abn}` : '', hasLogo ? 124 : 50, 74, { width: 220 });
+    doc.font('Helvetica-Bold').fontSize(12).fillColor('#fff').text('SECOND-HAND PURCHASE', 320, 22, { width: 225, align: 'right' })
+      .text('AND OWNERSHIP DECLARATION', 320, 37, { width: 225, align: 'right' });
+    doc.font('Helvetica').fontSize(9).fillColor('#fde6d6')
+      .text(`Declaration #: ${decl.id || 'DRAFT'}`, 0, 58, { width: 545, align: 'right' })
+      .text(`Date of purchase: ${fmtDate(decl.purchaseDate || Date.now())}`, 0, 71, { width: 545, align: 'right' });
+
+    let y = 108;
+    const title = (label, yy) => { doc.font('Helvetica-Bold').fontSize(10.5).fillColor(RUST).text(label, 50, yy); return yy + 15; };
+    const rowsAt = (rows, yy, x, labelW, valW) => {
+      for (const [label, val] of rows.filter(r => r[1])) {
+        doc.font('Helvetica').fontSize(9).fillColor('#888').text(label, x, yy, { width: labelW });
+        doc.font('Helvetica').fillColor('#222').text(val, x + labelW, yy, { width: valW });
+        yy = Math.max(doc.y, yy + 12);
+      }
+      return yy;
+    };
+
+    // Seller and purchase details side by side
+    title('Seller', y);
+    doc.font('Helvetica-Bold').fontSize(10.5).fillColor(RUST).text('Purchase', 305, y);
+    const idText = decl.idType && decl.idType !== 'Not sighted' ? `${decl.idType}${decl.idNumber ? `, ${decl.idNumber}` : ''}` : (decl.idType || '');
+    const yL = rowsAt([
+      ['Name', decl.sellerName || ''],
+      ['Business', decl.sellerBusiness || ''],
+      ['ABN', decl.sellerAbn || ''],
+      ['Address', decl.sellerAddress || ''],
+      ['Phone', decl.sellerPhone || ''],
+      ['Email', decl.sellerEmail || ''],
+      ['ID sighted', idText],
+    ], y + 15, 50, 62, 180);
+    const itemCount = (decl.items || []).reduce((t, it) => t + (Number(it.qty) || 1), 0);
+    const yR = rowsAt([
+      ['Date', fmtDate(decl.purchaseDate || Date.now())],
+      ['Items', `${itemCount} item${itemCount === 1 ? '' : 's'} in ${(decl.items || []).length} line${(decl.items || []).length === 1 ? '' : 's'}`],
+      ['Total paid', decl.totalPaid === '' || decl.totalPaid == null ? '' : money(decl.totalPaid)],
+      ['Paid by', decl.paymentMethod || ''],
+    ], y + 15, 305, 70, 170);
+    y = Math.max(yL, yR) + 6;
+    if (decl.source) {
+      doc.font('Helvetica').fontSize(9).fillColor('#888').text('How the seller obtained these items', 50, y);
+      y = doc.y + 2;
+      doc.font('Helvetica').fontSize(9.5).fillColor('#222').text(decl.source, 50, y, { width: 495 });
+      y = doc.y + 8;
+    }
+
+    // Items table, continuing over pages with its header repeated
+    y = title('Items Purchased', y + 2);
+    const COL = { n: 50, desc: 72, qty: 290, serial: 322, cond: 452 };
+    const W = { n: 20, desc: 212, qty: 28, serial: 126, cond: 93 };
+    const head = () => {
+      doc.rect(50, y, 495, 16).fill('#f6f3ee');
+      doc.font('Helvetica-Bold').fontSize(7.8).fillColor('#5c5348')
+        .text('#', COL.n + 2, y + 4.5, { width: W.n }).text('DESCRIPTION', COL.desc, y + 4.5, { width: W.desc })
+        .text('QTY', COL.qty, y + 4.5, { width: W.qty }).text('SERIAL / IMEI', COL.serial, y + 4.5, { width: W.serial })
+        .text('CONDITION', COL.cond, y + 4.5, { width: W.cond });
+      y += 19;
+    };
+    head();
+    (decl.items || []).forEach((it, i) => {
+      const serial = it.serial || 'Not known at purchase';
+      doc.font('Helvetica').fontSize(8.6);
+      const h = Math.max(doc.heightOfString(it.description, { width: W.desc }), doc.heightOfString(serial, { width: W.serial }), doc.heightOfString(it.condition || '-', { width: W.cond })) + 6;
+      if (y + h > pageBottom - 10) { doc.addPage(); y = 50; head(); }
+      doc.font('Helvetica').fontSize(8.6).fillColor('#888').text(String(i + 1), COL.n + 2, y, { width: W.n });
+      doc.fillColor('#222').text(it.description, COL.desc, y, { width: W.desc });
+      doc.text(String(it.qty || 1), COL.qty, y, { width: W.qty });
+      doc.fillColor(it.serial ? '#222' : '#999').font(it.serial ? 'Helvetica' : 'Helvetica-Oblique').text(serial, COL.serial, y, { width: W.serial });
+      doc.font('Helvetica').fillColor('#222').text(it.condition || '-', COL.cond, y, { width: W.cond });
+      y += h;
+      doc.moveTo(50, y - 3).lineTo(545, y - 3).strokeColor('#eee').lineWidth(0.5).stroke();
+    });
+    y += 6;
+
+    // Identifiers recorded after the seller signed, kept apart so the signed
+    // declaration itself is never altered.
+    const later = Array.isArray(decl.laterIdentifiers) ? decl.laterIdentifiers : [];
+    if (later.length) {
+      if (y + 40 > pageBottom) { doc.addPage(); y = 50; }
+      y = title('Identifiers Recorded After Purchase', y);
+      doc.font('Helvetica').fontSize(8.3).fillColor('#5c5348').text(`Serial numbers and IMEIs found by ${us} while inspecting the items above. Each is dated when recorded.`, 50, y, { width: 495 });
+      y = doc.y + 4;
+      for (const li of later) {
+        const line = `${li.description || 'Item'}:  ${li.serial}`;
+        const when = `${fmtDate(li.recordedAt)}${li.recordedBy ? `, ${li.recordedBy}` : ''}`;
+        doc.font('Helvetica').fontSize(8.6);
+        const h = doc.heightOfString(line, { width: 360 }) + 5;
+        if (y + h > pageBottom - 10) { doc.addPage(); y = 50; }
+        doc.fillColor('#222').text(line, 58, y, { width: 360 });
+        doc.fillColor('#888').text(when, 420, y, { width: 125, align: 'right' });
+        y += h;
+      }
+      y += 6;
+    }
+
+    // Declaration and signatures stay together.
+    const terms = [
+      `I am the lawful owner of every item listed in this declaration, or I am authorised by its owner to sell it, and I have the right to sell it to ${us}.`,
+      `To the best of my knowledge, none of the items is stolen, has been reported lost or stolen, is blacklisted, or is subject to any finance, lease, security interest or other claim by anyone else.`,
+      `I obtained the items lawfully, as described above.`,
+      `I am selling the items as a batch, for refurbishment or for parts. I understand that serial numbers, IMEIs and other identifiers may not be known at the time of sale and that ${us} will record them as the items are inspected. This declaration applies to every item in the batch, including any whose identifiers are recorded after I sign.`,
+      `If any item is found to be stolen or to belong to someone else, I will refund ${us} the amount paid for that item, and I will cooperate with ${us} and the police. ${us} may hand any such item to the police.`,
+      `${us} may keep this declaration and my details, and may give them to the police or another lawful authority on request.`,
+      `The information I have given in this declaration is true and correct. I understand that knowingly giving false information may be an offence.`,
+    ];
+    const termOpts = { width: 477, align: 'justify' };
+    doc.font('Helvetica').fontSize(8.6);
+    const termsH = terms.reduce((h, t) => h + doc.heightOfString(t, termOpts) + 3, 0) + 34;
+    const SIGN_H = 100;
+    if (y + termsH + SIGN_H > pageBottom) { doc.addPage(); y = 50; }
+    y = title('Seller Declaration', y);
+    doc.font('Helvetica').fontSize(9).fillColor('#222').text('I declare that:', 50, y);
+    y = doc.y + 3;
+    terms.forEach((t, n) => {
+      doc.font('Helvetica-Bold').fontSize(8.6).fillColor('#222').text(`${n + 1}.`, 50, y, { width: 14, align: 'right' });
+      doc.font('Helvetica').fontSize(8.6).fillColor('#222').text(t, 68, y, termOpts);
+      y = doc.y + 3;
+    });
+
+    // Signatures: the seller on the left, the shop on the right.
+    const colW = 232, rightX = 50 + colW + 31, sigTop = y + 40;
+    const sigLine = (label, x, yy, w = colW) => {
+      doc.moveTo(x, yy).lineTo(x + w, yy).strokeColor('#999').lineWidth(0.8).stroke();
+      doc.font('Helvetica').fontSize(8).fillColor('#888').text(label, x, yy + 5, { width: w });
+    };
+    drawCustomerSig(doc, sellerSig, 50, sigTop, colW);
+    if (staffSig) { try { drawSignatureOnLine(doc, staffSig, rightX, sigTop); } catch {} }
+    sigLine('Seller signature', 50, sigTop);
+    sigLine(shopName ? `Received for ${shopName}` : 'Received for the buyer', rightX, sigTop);
+    const nameY = sigTop + 30;
+    doc.font('Helvetica').fontSize(9).fillColor('#222').text((sellerSig && sellerSig.name) || decl.sellerName || '', 50, nameY - 12, { width: 150 });
+    if (sellerSig) doc.text(fmtDate(sellerSig.signedAt), 212, nameY - 12, { width: 70 });
+    doc.text(decl.createdBy || '', rightX, nameY - 12, { width: 150 });
+    doc.text(fmtDate(decl.createdAt || Date.now()), rightX + 162, nameY - 12, { width: 70 });
+    sigLine('Print name', 50, nameY, 150); sigLine('Date', 212, nameY, 70);
+    sigLine('Print name', rightX, nameY, 150); sigLine('Date', rightX + 162, nameY, 70);
+
+    // Footer on every page
+    const range = doc.bufferedPageRange();
+    for (let i = 0; i < range.count; i++) {
+      doc.switchToPage(range.start + i);
+      const keep = doc.page.margins.bottom;
+      doc.page.margins.bottom = 0;
+      doc.font('Helvetica').fontSize(7.5).fillColor('#999')
+        .text(`${shopName ? `${shopName}  ·  ` : ''}Second-Hand Purchase Declaration ${decl.id || 'DRAFT'}`, 50, pageBottom + 16, { width: 330, lineBreak: false })
+        .text(`Page ${i + 1} of ${range.count}`, 395, pageBottom + 16, { width: 150, align: 'right', lineBreak: false });
+      doc.page.margins.bottom = keep;
+    }
+    doc.flushPages();
+    doc.end();
+  });
+}
+
 function buildDeviceCertPdf(cert, shop, sigImage, custSig = null) {
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({ size: 'A4', margin: 50, bufferPages: true });
@@ -7190,7 +7418,7 @@ const mainServer = http.createServer(async (req, res) => {
     if (r.signedAt) return json(res, 410, { error: 'signed', message: 'This document has been signed, so this link is now closed. Contact us if you need a copy.' });
     return json(res, 200, {
       kind: r.kind, label: SIGN_KINDS[r.kind].label, agree: SIGN_KINDS[r.kind].agree,
-      id: r.docId, customerName: doc.customerName || '',
+      id: r.docId, customerName: doc.customerName || doc.sellerName || '',
     });
   }
   if (req.method === 'GET' && url.pathname === '/api/sign/pdf') {
@@ -9437,6 +9665,83 @@ const adminServer = http.createServer(async (req, res) => {
       results: DEVICE_CERT_RESULTS, outcomes: DEVICE_CERT_OUTCOMES,
       signatureOnFile: !!staffSignaturePath(session.staffId),
     });
+  }
+  // ── Second-hand purchase declarations ─────────────────────────────────────
+  if (req.method === 'GET' && url.pathname === '/api/admin/purchase-declarations') {
+    const session = requireRole(req, res, 'staff'); if (!session) return;
+    return json(res, 200, { items: readPurchaseDecls(), idTypes: PURCHASE_ID_TYPES, signatureOnFile: !!staffSignaturePath(session.staffId) });
+  }
+  if (req.method === 'POST' && url.pathname === '/api/admin/purchase-declarations/save') {
+    const session = requireRole(req, res, 'technician'); if (!session) return;
+    let body; try { body = await readJson(req, 2e6); } catch { return json(res, 400, { error: 'invalid_json' }); }
+    const clean = cleanPurchaseDecl(body);
+    if (!clean.sellerName) return json(res, 422, { error: 'seller_required', message: "Enter the seller's name." });
+    if (!clean.items.length) return json(res, 422, { error: 'items_required', message: 'Add at least one item.' });
+    const result = await withFileLock(PURCHASE_DECLS_LOCK, async () => {
+      const list = readPurchaseDecls();
+      const existing = body.id ? list.find(d => d.id === body.id) : null;
+      if (body.id && !existing) return { status: 404, error: 'not_found', message: 'That declaration no longer exists.' };
+      let decl;
+      if (existing) {
+        // Once the seller has signed, what they signed never changes: only the
+        // internal notes can. Serials found later go in laterIdentifiers.
+        const signed = signRequestStatus(currentSignRequest('purchase', existing.id)) === 'signed';
+        decl = signed ? { ...existing, internalNotes: clean.internalNotes } : { ...existing, ...clean };
+        decl.updatedAt = new Date().toISOString();
+        list[list.indexOf(existing)] = decl;
+      } else {
+        decl = { id: nextPurchaseDeclId(list), ...clean, laterIdentifiers: [], createdAt: new Date().toISOString(), createdBy: session.username, staffId: session.staffId || null };
+        list.push(decl);
+      }
+      writePurchaseDecls(list);
+      return { decl };
+    });
+    if (result.error) return json(res, result.status, { error: result.error, message: result.message });
+    auditAdminAction({ req, session, action: 'purchase-declaration.save', result: { status: 'ok', changed: { id: result.decl.id } } });
+    return json(res, 200, { ok: true, item: result.decl });
+  }
+  if (req.method === 'POST' && url.pathname === '/api/admin/purchase-declarations/add-identifier') {
+    const session = requireRole(req, res, 'technician'); if (!session) return;
+    let body; try { body = await readJson(req); } catch { return json(res, 400, { error: 'invalid_json' }); }
+    const serial = String(body.serial || '').trim().slice(0, 200);
+    if (!serial) return json(res, 422, { error: 'serial_required', message: 'Enter the serial number or IMEI.' });
+    const result = await withFileLock(PURCHASE_DECLS_LOCK, async () => {
+      const list = readPurchaseDecls();
+      const decl = list.find(d => d.id === body.id);
+      if (!decl) return { status: 404, error: 'not_found', message: 'That declaration no longer exists.' };
+      const item = (decl.items || []).find(it => it.id === body.itemId);
+      if (!item) return { status: 422, error: 'item_required', message: 'Pick which item it belongs to.' };
+      decl.laterIdentifiers = [...(decl.laterIdentifiers || []), { itemId: item.id, description: item.description, serial, recordedAt: new Date().toISOString(), recordedBy: session.username }];
+      writePurchaseDecls(list);
+      return { decl };
+    });
+    if (result.error) return json(res, result.status, { error: result.error, message: result.message });
+    auditAdminAction({ req, session, action: 'purchase-declaration.add-identifier', result: { status: 'ok', changed: { id: body.id, serial } } });
+    return json(res, 200, { ok: true, item: result.decl });
+  }
+  if (req.method === 'POST' && url.pathname === '/api/admin/purchase-declarations/delete') {
+    const session = requireRole(req, res, 'manager'); if (!session) return;
+    let body; try { body = await readJson(req); } catch { return json(res, 400, { error: 'invalid_json' }); }
+    await withFileLock(PURCHASE_DECLS_LOCK, async () => { writePurchaseDecls(readPurchaseDecls().filter(d => d.id !== body.id)); });
+    auditAdminAction({ req, session, action: 'purchase-declaration.delete', result: { status: 'ok', changed: { id: body.id } } });
+    return json(res, 200, { ok: true });
+  }
+  if (req.method === 'POST' && url.pathname === '/api/admin/purchase-declarations/pdf') {
+    const session = requireRole(req, res, 'technician'); if (!session) return;
+    let body; try { body = await readJson(req, 2e6); } catch { return json(res, 400, { error: 'invalid_json' }); }
+    let pdf;
+    if (body.id && readPurchaseDecls().some(d => d.id === body.id)) pdf = await savedDocPdf('purchase', body.id);
+    else {
+      // An unsaved form prints as a draft with the viewer's own signature.
+      const { shop } = readSettings();
+      const draft = { ...cleanPurchaseDecl(body), id: '', createdBy: session.username, createdAt: new Date().toISOString() };
+      const sigPath = staffSignaturePath(session.staffId);
+      pdf = { buffer: await buildPurchaseDeclPdf(draft, shop, sigPath ? await signatureForPdf(sigPath) : null, null), filename: 'purchase-declaration-draft.pdf' };
+    }
+    if (!pdf) return json(res, 404, { error: 'not_found' });
+    res.writeHead(200, { 'Content-Type': 'application/pdf', 'Content-Disposition': `inline; filename="${pdf.filename}"`, 'Content-Length': pdf.buffer.length, 'X-Content-Type-Options': 'nosniff' });
+    res.end(pdf.buffer);
+    return;
   }
   if (req.method === 'GET' && url.pathname === '/api/admin/device-loans') {
     const session = requireRole(req, res, 'staff'); if (!session) return;

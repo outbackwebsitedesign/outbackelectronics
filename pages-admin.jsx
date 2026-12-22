@@ -474,6 +474,7 @@ const NAV_ICONS = {
   'safety-notices': <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>,
   'device-loans': <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><rect x="6" y="2" width="12" height="20" rx="2"/><line x1="11" y1="18" x2="13" y2="18"/><path d="M2 9l2 2 2-2M4 11V7a3 3 0 013-3"/></svg>,
   'hdd-reports': <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><rect x="2" y="7" width="20" height="10" rx="2"/><line x1="6" y1="12" x2="6.01" y2="12"/><line x1="10" y1="12" x2="18" y2="12"/><path d="M6 17v3M18 17v3"/></svg>,
+  'purchase-declarations': <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M8 17c1.5-2 2.5 1 4-1s2 .5 4-.5"/></svg>,
   'security-certificates': <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M12 2l8 3v6c0 5-3.4 9.4-8 11-4.6-1.6-8-6-8-11V5z"/><polyline points="9 12 11 14 15 10"/></svg>,
   messages:     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>,
   quotes:       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>,
@@ -515,6 +516,7 @@ const ADMIN_SECTIONS = [
     { id:'security-certificates', label:'Security Certificates', minRole:'staff', excludeRoles:['seller'] },
     { id:'safety-notices', label:'Dangerous Device Notices', minRole:'staff', excludeRoles:['seller'] },
     { id:'device-loans', label:'Device Loans', minRole:'staff', excludeRoles:['seller'] },
+    { id:'purchase-declarations', label:'Purchase Declarations', minRole:'staff', excludeRoles:['seller'] },
     { id:'quotes',    label:'Quotes',  minRole:'staff', excludeRoles:['seller'] },
     { id:'messages',  label:'Messages', minRole:'technician' },
     { id:'pc-builder', label:'PC Builder', minRole:'technician' },
@@ -14006,7 +14008,7 @@ const CERT_OUTCOME_TAG = { cleared: 'tag-euc', remediated: 'tag-ochre', notClear
 // Customer e-signature for a saved certificate, loan agreement or notice: a
 // private link the customer opens on their phone to sign. The link opens any
 // number of times (so staff can check it first) until the customer signs.
-const SIGN_DOC_LABELS = { cert: 'device security certificate', loan: 'loan agreement', ddn: 'dangerous device notice' };
+const SIGN_DOC_LABELS = { cert: 'device security certificate', loan: 'loan agreement', ddn: 'dangerous device notice', purchase: 'second-hand purchase declaration' };
 function useSignStatuses(kind, reloadKey) {
   const [items, setItems] = useState({});
   useEffect(() => {
@@ -14422,6 +14424,179 @@ function loanStatus(l) {
   return ['OUT', 'tag-euc'];
 }
 const loanItemsTotal = l => (Number(l.loanDeviceValue) || 0) + (l.accessoriesSupplied || []).reduce((t, a) => t + (Number(a.value) || 0), 0);
+
+// Second-hand purchase declarations: a seller of a batch of used electronics
+// declares ownership and signs from a private link. Once signed it is locked;
+// serials/IMEIs found later are recorded separately, dated.
+function AdminPurchaseDeclarations({ sessionInfo = {} }) {
+  const [items, setItems] = useState(null);
+  const [idTypes, setIdTypes] = useState([]);
+  const [edit, setEdit] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [search, setSearch] = useState('');
+  const [signKey, setSignKey] = useState(0);
+  const [laterEntry, setLaterEntry] = useState({ itemId: '', serial: '' });
+  const snapRef = React.useRef('');
+  const signs = useSignStatuses('purchase', `${signKey}:${(items || []).length}`);
+  const isManager = (ROLE_LEVELS[sessionInfo.role] ?? 0) >= ROLE_LEVELS.manager;
+  const fmt = d => d ? new Date(/^\d{4}-\d{2}-\d{2}$/.test(d) ? d + 'T00:00:00' : d).toLocaleDateString('en-AU', { day:'2-digit', month:'short', year:'numeric' }) : '';
+  const load = () => fetch('/api/admin/purchase-declarations', { credentials:'include' })
+    .then(r => r.ok ? r.json() : Promise.reject()).then(d => { setItems(d.items || []); setIdTypes(d.idTypes || []); }).catch(() => setItems([]));
+  useEffect(() => { load(); }, []);
+
+  const f = edit || {};
+  const signed = f.id && signs[f.id] === 'signed';
+  const dirty = !!edit && JSON.stringify(edit) !== snapRef.current;
+  const set = (k, v) => setEdit(e => ({ ...e, [k]: v }));
+  const setItem = (id, k, v) => setEdit(e => ({ ...e, items: e.items.map(it => it.id === id ? { ...it, [k]: v } : it) }));
+  const newItem = () => ({ id: 'it-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), description: '', qty: 1, serial: '', condition: '' });
+  const open = (d) => {
+    const e = d ? JSON.parse(JSON.stringify(d)) : { sellerName:'', sellerBusiness:'', sellerAbn:'', sellerAddress:'', sellerPhone:'', sellerEmail:'', idType:'', idNumber:'', purchaseDate: todayISODate(), totalPaid:'', paymentMethod:'', source:'', items:[newItem()], internalNotes:'' };
+    snapRef.current = JSON.stringify(e); setEdit(e); setLaterEntry({ itemId: (e.items[0] || {}).id || '', serial: '' });
+  };
+  const save = async () => {
+    setBusy(true);
+    const r = await fetch('/api/admin/purchase-declarations/save', { method:'POST', headers:postHeaders(), credentials:'include', body: JSON.stringify(f) }).catch(() => null);
+    const d = r ? await r.json().catch(() => ({})) : {};
+    setBusy(false);
+    if (!r || !r.ok) { adminToast(d.message || 'Could not save the declaration.'); return null; }
+    snapRef.current = JSON.stringify(d.item); setEdit(d.item);
+    setItems(list => { const l = list || []; return l.some(x => x.id === d.item.id) ? l.map(x => x.id === d.item.id ? d.item : x) : [...l, d.item]; });
+    adminToast(`Saved ${d.item.id}.`, 'success');
+    return d.item;
+  };
+  const print = async (payload) => {
+    const r = await fetch('/api/admin/purchase-declarations/pdf', { method:'POST', headers:postHeaders(), credentials:'include', body: JSON.stringify(payload) }).catch(() => null);
+    if (!r || !r.ok) { adminToast('Could not make the PDF.'); return; }
+    window.open(URL.createObjectURL(await r.blob()), '_blank');
+  };
+  const remove = async () => {
+    if (!(await adminConfirm(`Delete declaration ${f.id}? This cannot be undone.${signed ? ' The seller has already signed it.' : ''}`, { title:'Delete declaration', confirmLabel:'Delete', danger:true }))) return;
+    const r = await fetch('/api/admin/purchase-declarations/delete', { method:'POST', headers:postHeaders(), credentials:'include', body: JSON.stringify({ id: f.id }) }).catch(() => null);
+    if (!r || !r.ok) { adminToast('Could not delete it.'); return; }
+    setItems(list => (list || []).filter(x => x.id !== f.id)); setEdit(null);
+  };
+  const addLater = async () => {
+    if (!laterEntry.itemId || !laterEntry.serial.trim()) { adminToast('Pick the item and enter the serial or IMEI.'); return; }
+    const r = await fetch('/api/admin/purchase-declarations/add-identifier', { method:'POST', headers:postHeaders(), credentials:'include', body: JSON.stringify({ id: f.id, ...laterEntry }) }).catch(() => null);
+    const d = r ? await r.json().catch(() => ({})) : {};
+    if (!r || !r.ok) { adminToast(d.message || 'Could not record it.'); return; }
+    const merged = { ...f, laterIdentifiers: d.item.laterIdentifiers };
+    snapRef.current = JSON.stringify(merged); setEdit(merged);
+    setItems(list => (list || []).map(x => x.id === d.item.id ? d.item : x));
+    setLaterEntry(v => ({ ...v, serial: '' }));
+  };
+
+  const q = search.trim().toLowerCase();
+  const visible = (items || []).filter(d => !q || [d.id, d.sellerName, d.sellerBusiness, ...(d.items || []).map(i => `${i.description} ${i.serial}`), ...(d.laterIdentifiers || []).map(l => l.serial)].join(' ').toLowerCase().includes(q));
+  const lock = signed ? { disabled: true, title: 'Locked: the seller has signed this declaration' } : {};
+
+  return (
+    <div style={{padding:32, display:'grid', gap:18}}>
+      <div className="notice" style={{fontSize:13, lineHeight:1.6}}>
+        For used electronics you buy, especially in batches for refurbishment or parts. The seller declares they own the items and may sell them, and signs from a link on their phone. Serials and IMEIs you don't know yet can be left blank and recorded later; the declaration covers every item in the batch.
+      </div>
+      <div className="row-flex" style={{justifyContent:'space-between', gap:12}}>
+        <input className="input" style={{maxWidth:360}} placeholder="Search seller, item, serial or IMEI…" value={search} onChange={e => setSearch(e.target.value)} />
+        <button className="btn btn-sm" onClick={() => open(null)}>+ New declaration</button>
+      </div>
+      <Table loading={items === null} emptyMessage={search ? 'No declarations match.' : 'No purchase declarations yet.'}
+        columns={[
+          { key:'id', label:'#', w:'100px', sort:true, render:d => <span className="mono" style={{fontSize:11, color:'var(--rust)'}}>{d.id}</span> },
+          { key:'sellerName', label:'Seller', w:'1.4fr', sort:true, render:d => <><div style={{fontWeight:600}}>{d.sellerName}</div>{d.sellerBusiness && <div style={{fontSize:12, color:'var(--ink-2)'}}>{d.sellerBusiness}</div>}</> },
+          { key:'items', label:'Items', w:'1.6fr', render:d => { const n = (d.items || []).reduce((t, i) => t + (Number(i.qty) || 1), 0); return <span style={{fontSize:13, color:'var(--ink-2)'}}>{n} item{n === 1 ? '' : 's'}: {(d.items || []).map(i => i.description).join(', ')}</span>; } },
+          { key:'purchaseDate', label:'Purchased', w:'110px', sort:true, render:d => <span className="mono" style={{fontSize:11}}>{fmt(d.purchaseDate)}</span> },
+          { key:'totalPaid', label:'Paid', w:'90px', align:'right', render:d => d.totalPaid === '' || d.totalPaid == null ? <span style={{color:'var(--ink-3)'}}>-</span> : <span className="mono" style={{fontSize:12}}>${Number(d.totalPaid).toFixed(2)}</span> },
+          { key:'signed', label:'Seller', w:'110px', render:d => <SignStatusTag status={signs[d.id]} /> },
+          { key:'print', label:'', w:'80px', render:d => <button className="btn btn-ghost btn-sm" onClick={e => { e.stopPropagation(); print({ id: d.id }); }}>Print</button> },
+        ]}
+        rows={visible} onRowClick={d => open(d)} />
+
+      {edit && (
+        <Drawer open={true} onClose={() => setEdit(null)} dirty={dirty} title={f.id ? `Declaration ${f.id}` : 'New purchase declaration'}
+          footer={<div className="row-flex" style={{justifyContent:'space-between', gap:8}}>
+            {f.id && isManager ? <button className="btn btn-ghost btn-sm" style={{color:'var(--rust)'}} onClick={remove}>Delete</button> : <span/>}
+            <div className="row-flex" style={{gap:8}}>
+              <button className="btn btn-ghost btn-sm" onClick={() => setEdit(null)}>Close</button>
+              <button className="btn btn-ghost btn-sm" onClick={() => print(f.id && !dirty ? { id: f.id } : f)}>{f.id && !dirty ? 'Print' : 'Preview'}</button>
+              <button className="btn btn-sm" disabled={busy || (!dirty && !!f.id)} onClick={save}>{busy ? 'Saving…' : 'Save'}</button>
+            </div>
+          </div>}>
+          <div style={{display:'grid', gap:14}}>
+            {signed && <div className="notice" style={{fontSize:12.5}}>The seller has signed, so this declaration is locked. You can still record serials found later (below) and edit the internal notes.</div>}
+            {f.id && <CustomerSigning kind="purchase" id={f.id} customerName={f.sellerName} phone={f.sellerPhone} email={f.sellerEmail} dirty={dirty} isManager={isManager} onChange={() => setSignKey(k => k + 1)} />}
+
+            <div className="eyebrow">Seller</div>
+            <div className="grid-2" style={{gap:'0 12px'}}>
+              <label className="field"><span className="label">Full name<ReqMark/></span><input className="input" value={f.sellerName} onChange={e => set('sellerName', e.target.value)} {...lock}/></label>
+              <label className="field"><span className="label">Business (if any)</span><input className="input" value={f.sellerBusiness} onChange={e => set('sellerBusiness', e.target.value)} {...lock}/></label>
+              <label className="field"><span className="label">Phone</span><input className="input" type="tel" value={f.sellerPhone} onChange={e => set('sellerPhone', e.target.value)} {...lock}/></label>
+              <label className="field"><span className="label">Email</span><input className="input" type="email" value={f.sellerEmail} onChange={e => set('sellerEmail', e.target.value)} {...lock}/></label>
+              <label className="field"><span className="label">Address</span><input className="input" value={f.sellerAddress} onChange={e => set('sellerAddress', e.target.value)} {...lock}/></label>
+              <label className="field"><span className="label">ABN (if a business)</span><input className="input" value={f.sellerAbn} onChange={e => set('sellerAbn', e.target.value)} {...lock}/></label>
+              <label className="field"><span className="label">ID sighted</span>
+                <select className="select" value={f.idType} onChange={e => set('idType', e.target.value)} {...lock}>
+                  <option value="">Choose…</option>
+                  {idTypes.map(t => <option key={t}>{t}</option>)}
+                </select>
+              </label>
+              <label className="field"><span className="label">ID number (optional)</span><input className="input" value={f.idNumber} onChange={e => set('idNumber', e.target.value)} {...lock}/></label>
+            </div>
+
+            <div className="eyebrow">Purchase</div>
+            <div className="grid-2" style={{gap:'0 12px'}}>
+              <label className="field"><span className="label">Date of purchase</span><input className="input" type="date" value={f.purchaseDate} onChange={e => set('purchaseDate', e.target.value)} {...lock}/></label>
+              <label className="field"><span className="label">Total paid (AUD)</span><input className="input" type="number" min="0" step="0.01" value={f.totalPaid} onChange={e => set('totalPaid', nonNegInput(e.target.value))} {...lock}/></label>
+              <label className="field"><span className="label">Paid by</span><input className="input" placeholder="e.g. bank transfer, cash" value={f.paymentMethod} onChange={e => set('paymentMethod', e.target.value)} {...lock}/></label>
+            </div>
+            <label className="field"><span className="label">How the seller obtained these items</span>
+              <textarea className="input" style={{minHeight:60}} placeholder="e.g. old stock from closing down their phone repair shop; bought at a council auction in 2025" value={f.source} onChange={e => set('source', e.target.value)} {...lock}/></label>
+
+            <div className="eyebrow">Items</div>
+            <div style={{fontSize:12, color:'var(--ink-3)', marginTop:-8}}>Leave Serial / IMEI blank if it isn't known yet. It prints as "Not known at purchase".</div>
+            {(f.items || []).map((it, i) => (
+              <div key={it.id} style={{display:'grid', gridTemplateColumns:'minmax(0,1fr) 64px', gap:8, padding:10, border:'1px solid var(--line)', background:'var(--paper)'}}>
+                <input className="input" placeholder={`Item ${i + 1}, e.g. iPhone 11, faulty, no back glass`} value={it.description} onChange={e => setItem(it.id, 'description', e.target.value)} {...lock}/>
+                <input className="input" type="number" min="1" title="Quantity" value={it.qty} onChange={e => setItem(it.id, 'qty', Math.max(1, parseInt(e.target.value) || 1))} {...lock}/>
+                <input className="input" placeholder="Serial / IMEI (blank if unknown)" value={it.serial} onChange={e => setItem(it.id, 'serial', e.target.value)} {...lock}/>
+                {!signed && (f.items || []).length > 1
+                  ? <button className="btn btn-ghost btn-sm" style={{color:'var(--rust)'}} onClick={() => setEdit(e => ({ ...e, items: e.items.filter(x => x.id !== it.id) }))}>Remove</button>
+                  : <span/>}
+                <input className="input" style={{gridColumn:'1 / -1'}} placeholder="Condition, e.g. cracked screen, powers on, untested" value={it.condition} onChange={e => setItem(it.id, 'condition', e.target.value)} {...lock}/>
+              </div>
+            ))}
+            {!signed && <button className="btn btn-ghost btn-sm" style={{justifySelf:'start'}} onClick={() => setEdit(e => ({ ...e, items: [...(e.items || []), newItem()] }))}>+ Add item</button>}
+
+            {f.id && (
+              <div className="card-paper" style={{padding:14}}>
+                <div style={{fontWeight:600, fontSize:13, marginBottom:4}}>Serials / IMEIs found later</div>
+                <div style={{fontSize:12, color:'var(--ink-2)', marginBottom:8}}>Record identifiers as you work through the batch. Each is dated and shown on the declaration under the items, without changing what the seller signed.</div>
+                {(f.laterIdentifiers || []).map((l, i) => (
+                  <div key={i} style={{display:'flex', justifyContent:'space-between', gap:10, fontSize:13, padding:'5px 0', borderTop:'1px solid var(--line)'}}>
+                    <span>{l.description}: <strong className="mono">{l.serial}</strong></span>
+                    <span className="mono" style={{fontSize:11, color:'var(--ink-3)', whiteSpace:'nowrap'}}>{fmt(l.recordedAt)}{l.recordedBy ? ` · ${l.recordedBy}` : ''}</span>
+                  </div>
+                ))}
+                <div className="inline-form-row" style={{gridTemplateColumns:'minmax(0,1fr) minmax(0,1fr) auto', marginTop:8}}>
+                  <label className="field" style={{margin:0}}><span className="label">Item</span>
+                    <select className="select" value={laterEntry.itemId} onChange={e => setLaterEntry(v => ({ ...v, itemId: e.target.value }))}>
+                      {(f.items || []).map((it, i) => <option key={it.id} value={it.id}>{i + 1}. {it.description}</option>)}
+                    </select>
+                  </label>
+                  <label className="field" style={{margin:0}}><span className="label">Serial / IMEI</span><input className="input" value={laterEntry.serial} onChange={e => setLaterEntry(v => ({ ...v, serial: e.target.value }))}/></label>
+                  <button className="btn btn-sm" disabled={dirty} title={dirty ? 'Save your changes first' : ''} onClick={addLater}>Record</button>
+                </div>
+              </div>
+            )}
+
+            <label className="field"><span className="label">Internal notes (not printed)</span>
+              <textarea className="input" style={{minHeight:60}} value={f.internalNotes} onChange={e => set('internalNotes', e.target.value)}/></label>
+          </div>
+        </Drawer>
+      )}
+    </div>
+  );
+}
 
 function AdminDeviceLoans({ sessionInfo = {} }) {
   const [loans, setLoans] = useState([]);
@@ -15070,6 +15245,7 @@ const ADMIN_VIEWS = {
   'security-certificates': { c: AdminDeviceCertificates, t:'Security Certificates', staticSubtitle:'device inspected · cleared or not · signed · bank can verify' },
   'safety-notices': { c: AdminSafetyNotices, t:'Dangerous Device Notices', staticSubtitle:'severe electrical fault · customer acknowledgement · printable PDF' },
   'device-loans': { c: AdminDeviceLoans, t:'Device Loans', staticSubtitle:'courtesy phones during repair · signed agreement · returns' },
+  'purchase-declarations': { c: AdminPurchaseDeclarations, t:'Purchase Declarations', staticSubtitle:'second-hand stock bought in · seller ownership declaration · signed' },
   quotes:     { c: AdminQuotes,     t:'Quotes' },
   messages:   { c: AdminMessages,   t:'Messages', staticSubtitle:'contact page · chat handoffs · saved even if the email fails' },
   'pc-builder': { c: AdminPcBuilder, t:'PC Builder', staticSubtitle:'pick parts · check fit and compatibility · quote it' },
@@ -15101,7 +15277,7 @@ const ADMIN_VIEWS = {
 };
 
 const ADMIN_ALL_IDS = new Set([
-  'overview','orders','payment-plans','repairs','hdd-reports','security-certificates','safety-notices','device-loans','quotes','messages','pc-builder','reviews','ewaste','bookings','availability',
+  'overview','orders','payment-plans','repairs','hdd-reports','security-certificates','safety-notices','device-loans','purchase-declarations','quotes','messages','pc-builder','reviews','ewaste','bookings','availability',
   'products','services','software','tutorials','ai',
   'groups','customers','sellers','clients','sponsorship',
   'memberships','gift-cards','rewards','expenses','tax-reports','policies','seller-billing','settings','audit-log',
